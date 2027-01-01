@@ -430,7 +430,8 @@ class _Words:
                 else:
                     far = self._show("distance", shape.get("distance", 0), " mm")
                     far += f" along {shape['axis']}"
-                each = "to the last one" if shape["to_last"] else "apart"
+                whole = "from end to end" if shape["both_ways"] else "to the last one"
+                each = whole if shape["to_last"] else "apart"
                 text = f"{many()} in a line, {far} {each}"
             case "circle":
                 text = f"{many()} around {shape['axis']}"
@@ -449,6 +450,8 @@ class _Words:
                 text = f"{many()}, each time {_and(each)}"
             case _:
                 return f"at the points of {shape['sketch']}, from {shape['first']} on"
+        if shape.get("both_ways"):
+            return f"{text}, both ways"
         return f"{text}, the opposite way" if shape.get("reverse") else text
 
     def _helix(self, path: Fields) -> str:

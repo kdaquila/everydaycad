@@ -6,6 +6,7 @@ import { useBuilt } from "@/sketch/built";
 import { PathView } from "@/sweep/PathView";
 import { Dot } from "@/view/Parts";
 
+import { goesBothWays } from "./choices";
 import { useLook } from "./look";
 import { copiesNow, spotsIn, useAimed } from "./pick";
 import { type Draft, useArray } from "./state";
@@ -26,10 +27,10 @@ export function ArrayView() {
   if (!draft) return null;
   const { picking, axis, kind, sketch, first } = draft;
   const straight = axis && picking !== "axis" && goesByAxis(draft) ? straightAt(axis) : undefined;
-  // The arrow points the way that the copies go. A transform can't be turned around.
+  // Arrows point the way that the copies go. A transform can't be turned around.
+  const back = straight && { ...straight, way: straight.way.clone().negate() };
   const isReversed = draft.reverse && kind !== "transform";
-  const line =
-    straight && isReversed ? { ...straight, way: straight.way.clone().negate() } : straight;
+  const arrows = goesBothWays(draft) ? [straight, back] : [isReversed ? back : straight];
   const isPicking = picking !== undefined && picking !== "what";
   const spots = picking === "point" ? spotsIn() : [];
   const own =
@@ -39,7 +40,7 @@ export function ArrayView() {
   return (
     <>
       {kind === "curve" && <PathView />}
-      {line && <AxisLine axis={line} look="light" />}
+      {arrows.map((arrow, at) => arrow && <AxisLine key={at} axis={arrow} look="light" />)}
       {aimedAxis && <Mark pick={aimedAxis} />}
       {spots.map(({ on, at }) => (
         <Dot

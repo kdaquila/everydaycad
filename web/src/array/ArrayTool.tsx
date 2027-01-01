@@ -18,7 +18,15 @@ import { PathRow } from "@/sweep/SweepFields";
 import { arrayAs } from "@/sweep/pickPath";
 import { Said } from "@/pieces/Said";
 
-import { isEmpty, SHAPES, sizeProblem, whyNotReady } from "./choices";
+import {
+  canGoBothWays,
+  goesBothWays,
+  inWays,
+  isEmpty,
+  SHAPES,
+  sizeProblem,
+  whyNotReady,
+} from "./choices";
 import { type Trouble, type TroubleField, useLook } from "./look";
 import {
   choose,
@@ -240,6 +248,10 @@ const WAYS = [
   ["axis", "Along"],
   ["by", "X, Y and Z"],
 ] as const;
+const GO = [
+  ["one", "One way"],
+  ["both", "Both ways"],
+] as const;
 
 interface FieldsProps {
   draft: Draft;
@@ -269,7 +281,20 @@ function ShapeFields({ draft, document, troubles }: FieldsProps) {
       onChange={(typed) => choose({ distance: typed })}
     />
   );
-  const backwards = (
+  const isBoth = goesBothWays(draft);
+  const ways = canGoBothWays(draft) && (
+    <div className="flex flex-col gap-1">
+      <span className="text-muted">Copies go</span>
+      <Choices
+        label="Copies go"
+        value={isBoth ? "both" : "one"}
+        options={GO}
+        onChange={(chosen) => choose(inWays(draft, chosen === "both"))}
+      />
+    </div>
+  );
+  // Both ways, this would change nothing.
+  const backwards = !isBoth && (
     <CheckField
       label="Go the opposite way"
       isOn={reverse}
@@ -315,9 +340,12 @@ function ShapeFields({ draft, document, troubles }: FieldsProps) {
           <AxisRow draft={draft} document={document} trouble={troubleOf("axis")} />
         )}
         {counted}
-        {way === "axis" ? spaced(toLast ? "To the last" : "Distance") : moved}
+        {way === "axis"
+          ? spaced(!toLast ? "Distance" : isBoth ? "End to end" : "To the last")
+          : moved}
+        {ways}
         <CheckField
-          label="Measure to the last copy"
+          label={isBoth ? "Measure from end to end" : "Measure to the last copy"}
           isOn={toLast}
           onChange={() => choose({ toLast: !toLast })}
         />
@@ -338,6 +366,7 @@ function ShapeFields({ draft, document, troubles }: FieldsProps) {
           problem={sizeProblem(draft, "angle") ?? messageOf("angle")}
           onChange={(typed) => choose({ angle: typed })}
         />
+        {ways}
         {backwards}
       </>
     );

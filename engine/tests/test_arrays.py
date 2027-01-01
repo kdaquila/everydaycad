@@ -79,6 +79,85 @@ def test_a_line_by_an_axis_an_edge_or_three_distances():
     assert spots(model, "row", (0, 0)) == {"2": (40, 20), "3": (80, 40)}
 
 
+def test_a_line_both_ways_has_the_original_in_the_middle():
+    model, part, hole = with_hole((0, 0))
+    row = part.array_line(hole, "X", 15, count=3, both_ways=True, name="Row")
+    three = spots(model, "row", (0, 0))
+    assert three == {"2": (15, 0), "3": (-15, 0)}
+    row.count = 5
+    assert size_of(model) == pytest.approx(PLATE - 5 * HOLE)
+    assert spots(model, "row", (0, 0)) == {**three, "4": (30, 0), "5": (-30, 0)}
+    row.reverse = True  # It makes no difference.
+    assert spots(model, "row", (0, 0))["4"] == (30, 0)
+    row.to_last = True
+    row.distance = 80
+    assert spots(model, "row", (0, 0))["5"] == (-40, 0)
+    row.by = (40, 20, 0)
+    assert spots(model, "row", (0, 0)) == {
+        "2": (10, 5),
+        "3": (-10, -5),
+        "4": (20, 10),
+        "5": (-20, -10),
+    }
+    row.count = 1
+    assert row.copies == []
+
+
+def test_an_arc_both_ways():
+    model, part, hole = with_hole((20, 0))
+    arc = part.array_circle(hole, "Z", count=3, angle=90, both_ways=True, name="Arc")
+    side = 20 * cos(pi / 4)
+    found = spots(model, "arc", (20, 0))
+    assert found["2"] == pytest.approx((side, side))
+    assert found["3"] == pytest.approx((side, -side))
+    # 45 degrees is 15.7 mm there, so 2 fit on each side at 7 mm.
+    arc.distance = 7
+    assert arc.copies == [2, 3, 4, 5]
+    assert spots(model, "arc", (20, 0))["5"] == pytest.approx(
+        (20 * cos(0.7), -20 * sin(0.7))
+    )
+    arc.distance = 16
+    assert "only 15.71 mm each way" in problem(model)[1]
+    with pytest.raises(ValueError, match="both ways needs an angle"):
+        arc.angle = None
+
+
+@pytest.mark.parametrize("count", [4, "holes * 2"])
+def test_both_ways_needs_an_odd_count(count: ecad.api.Size):
+    model, part, hole = with_hole((0, 0))
+    model.set_variable("holes", 2)
+    row = part.array_line(hole, "X", 10, count=count, both_ways=True, name="Row")
+    odd = "Both ways needs an odd count, such as 3 or 5."
+    assert problem(model) == ("row/shape/count", odd)
+    row.remove()
+    part.array_circle(hole, "Y", count=count, angle=90, both_ways=True, name="Arc")
+    assert problem(model) == ("arc/shape/count", odd)
+
+
+def test_a_grid_both_ways_with_fillets_on_an_original_and_on_a_copy():
+    model, part, peg = with_peg((0, 0))
+    row = part.array_line(peg, "X", 20, count=3, both_ways=True, name="Row")
+    grid = part.array_line(row, "Y", 20, count=3, both_ways=True, skip=[3], name="Grid")
+    assert size_of(model) == pytest.approx(PLATE + 6 * PEG)
+    assert spots(model, "grid", (0, 0)) == {"2": (0, 20), "3": (0, -20)}
+    top = "peg/o1 & peg/top"
+    part.fillet(top, 0.5, name="All")
+    grid.bring_back(3)
+    size_of(model)
+    assert len([it for it in part.faces if it.name.startswith("all/")]) == 9
+
+
+def test_a_fillet_on_a_copy_stays_there_when_the_count_grows():
+    model, part, peg = with_peg((0, 0))
+    row = part.array_line(peg, "X", 15, count=3, both_ways=True, name="Row")
+    part.fillet(f"{row.called(peg.top, 3)} & {row.called('peg/o1', 3)}", 1, name="One")
+    before = size_of(model)
+    row.count = 5
+    assert size_of(model) == pytest.approx(before + 2 * PEG)
+    [face] = [it for it in part.faces if it.name.startswith("one/")]
+    assert -18 <= face.center[0] <= -12
+
+
 def test_a_full_circle_and_an_arc():
     model, part, hole = with_hole((20, 0))
     ring = part.array_circle(hole, "Z", count=6, name="Ring")
@@ -456,6 +535,25 @@ def test_each_copy_of_a_part_is_a_linked_part():
     assert rebuild(file).parts.keys() == model.parts.keys()
 
 
+def test_parts_both_ways_keep_their_place_when_the_count_grows():
+    model = ecad.new("Test")
+    peg = model.add_part("Peg")
+    sketch = peg.add_sketch("Round")
+    sketch.circle(6)
+    peg.extrude(sketch, 5, name="Peg")
+    row = model.array_line(peg, "X", 10, count=3, both_ways=True, name="Row")
+
+    def middles() -> dict[str, float]:
+        model.rebuild()
+        parts = model.parts.items()
+        return {id: round(it.solid.center().X, 6) for id, it in parts}
+
+    three = middles()
+    assert three == {"peg": 0, "peg-2": 10, "peg-3": -10}
+    row.count = 5
+    assert middles() == {**three, "peg-4": 20, "peg-5": -20}
+
+
 def test_the_parts_follow_the_count_and_keep_their_numbers():
     model, _, ring = pegs("many")
     model.set_variable("many", 2)
@@ -701,6 +799,9 @@ def test_the_history_says_what_every_array_does():
     before = parse(to_text(model.file))[0]
     line = part.array_line(peg, "X", 8, count=2, name="Line")
     part.array_line(line, count=2, by=(0, 9, 0), to_last=True, name="By")
+    both = {"count": 3, "both_ways": True}
+    part.array_line(peg, "X", 8, to_last=True, **both, name="Row")
+    part.array_circle(peg, "Z", angle=90, **both, name="Arc")
     part.array_circle(peg, "Z", distance=9, angle=90, skip=[2], name="Circle")
     part.array_curve(peg, way, distance=9, name="Curve")
     part.array_transform(peg, count=2, by=(1, 0, 0), name="Moved")
@@ -711,6 +812,8 @@ def test_the_history_says_what_every_array_does():
     assert [text.partition("which ")[2] for text in said if "Added array" in text] == [
         "repeats peg 2 times in a line, 8 mm along X apart.",
         "repeats line 2 times in a line, by (0, 9, 0) mm to the last one.",
+        "repeats peg 3 times in a line, 8 mm along X from end to end, both ways.",
+        "repeats peg 3 times around Z, over 90 degrees, both ways.",
         "repeats peg one every 9 mm around Z, over 90 degrees, without copy 2.",
         "repeats peg one every 9 mm along way/l1.",
         "repeats peg 2 times, each time by (1, 0, 0) mm.",

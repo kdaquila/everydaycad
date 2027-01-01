@@ -803,11 +803,12 @@ There is one method for each shape. All of them are on a part, for steps of it, 
 | `array_points(what, spots, first)` | At the points of a sketch that nothing is drawn with. `first` is the one where the original is |
 
 - **`what`** is one thing or several. Another array makes a grid: `lid.array_line(row, "Y", 20, count=3)`.
+- **`both_ways=True` puts the original in the middle,** for a line, and for a circle with an `angle`. A hole on the center line then makes a centered row: `lid.array_line(hole, "X", 20, count=5, both_ways=True)`. The `count` has to be odd, also from a formula. With `to_last=True` the distance is from end to end, and so is the `angle`. Copies 2 and 3 are next to the original, and 4 and 5 next to those.
 - **`count` is with the original,** which is number 1. The copies go on from 2, and at points they go by the id of the point. A number stays with its copy when the count changes.
 - **Leave some out** with `skip=[3, 4]`, or later with `array.skip(3)`. `array.bring_back(3)` undoes that, and `array.copies` has those that are there. In a grid, a copy is a whole row or a whole column, so one spot in the middle can't be left out.
 - **`array.called(name, 3)`** says what copy 3 calls a face or edge of the original. For whole parts, `array.parts_of(3)` gives the parts of that copy.
 - **A fillet or chamfer can't be repeated.** Put it on the original, before the array or after it, and it goes on every copy. One on a copy is only there.
-- Change it with `array.count`, `distance`, `angle`, `by`, `reverse`, `to_last` and `align`, and `array.use(...)` for what it repeats. `array.go_along("Y", 15)` gives a line another axis, and `go_along(route)` a curve another path. `array.go_around(...)` is for the axis of a circle or a transform, and `array.start_at("p2")` for the point where the original is. For another shape, remove the array and add a new one.
+- Change it with `array.count`, `distance`, `angle`, `by`, `reverse`, `to_last`, `both_ways` and `align`, and `array.use(...)` for what it repeats. `array.go_along("Y", 15)` gives a line another axis, and `go_along(route)` a curve another path. `array.go_around(...)` is for the axis of a circle or a transform, and `array.start_at("p2")` for the point where the original is. For another shape, remove the array and add a new one.
 - For copies of different sizes, use a loop in your script. An array only makes the same thing again.
 
 ## Mirror a part or its features

@@ -110,6 +110,22 @@ def _count(size: float | str, formulas: Formulas) -> int:
     return _few(round(number), "shape/count")
 
 
+def _odd(count: int) -> int:
+    """A count with the original in the middle."""
+    if count % 2 == 0:
+        message = "Both ways needs an odd count, such as 3 or 5."
+        raise NotLaid(message, "shape/count")
+    return count
+
+
+def _steps(count: int, *, both_ways: bool) -> list[int]:
+    """How many steps each copy is from the original, by their numbers. Going both ways,
+    they take turns, so a larger count only adds some at the ends."""
+    if not both_ways:
+        return [*range(1, count)]
+    return [it * way for it in range(1, count // 2 + 1) for way in (1, -1)]
+
+
 def _few(number: int, where: str) -> int:
     if number > MOST:
         message = f"That makes {number:,}, and an array can have up to {MOST:,}."
@@ -124,11 +140,10 @@ def _apart(size: float | str, formulas: Formulas) -> float:
     return distance
 
 
-def _too_far(distance: float, there: float) -> NotLaid:
-    message = (
-        f"The distance is {distance:g} mm, and there is only {there:.4g} mm to go "
-    )
-    return NotLaid(f"{message}along, so no copy fits.", "shape/distance")
+def _too_far(distance: float, there: float, each_way: bool = False) -> NotLaid:
+    message = f"The distance is {distance:g} mm, and there is only {there:.4g} mm "
+    message += "each way" if each_way else "to go along"
+    return NotLaid(f"{message}, so no copy fits.", "shape/distance")
 
 
 def _by(by: Sequence[float | str] | None, formulas: Formulas) -> Vector:
@@ -142,6 +157,8 @@ def _by(by: Sequence[float | str] | None, formulas: Formulas) -> Vector:
 
 def _line(shape: LineArray, given: Given, formulas: Formulas) -> list[Placing]:
     count = _count(shape.count, formulas)
+    if shape.both_ways:
+        _odd(count)
     if shape.by is not None:
         step = _by(shape.by, formulas)
         if not step.length:
@@ -150,9 +167,12 @@ def _line(shape: LineArray, given: Given, formulas: Formulas) -> list[Placing]:
     else:
         assert given.axis and shape.distance is not None  # `check` made sure
         step = given.axis.direction * _apart(shape.distance, formulas)
-        step = step * (-1 if shape.reverse else 1)
+        step = step * (-1 if shape.reverse and not shape.both_ways else 1)
     share = 1 / max(count - 1, 1) if shape.to_last else 1
-    return [moving(tuple(step * (number * share))) for number in range(1, count)]
+    return [
+        moving(tuple(step * (number * share)))
+        for number in _steps(count, both_ways=shape.both_ways)
+    ]
 
 
 def _circle(
@@ -169,6 +189,8 @@ def _circle(
     is_full = shape.angle is None
     if shape.count is not None:
         count = _count(shape.count, formulas)
+        if shape.both_ways:
+            _odd(count)
         step = all_round / (count if is_full else max(count - 1, 1))
     else:
         assert shape.distance is not None
@@ -180,15 +202,22 @@ def _circle(
             message += "circle says nothing. Give a count."
             raise NotLaid(message, "shape/distance")
         step = math.degrees(distance / radius)
-        fit = math.floor(all_round / step + SAME)
+        there = all_round / 2 if shape.both_ways else all_round
+        fit = math.floor(there / step + SAME)
         if not fit:
-            raise _too_far(distance, math.radians(all_round) * radius)
+            raise _too_far(distance, math.radians(there) * radius, shape.both_ways)
+        if shape.both_ways:
+            fit *= 2
         count = _few(max(fit, 1) if is_full else fit + 1, "shape/distance")
         if is_full:
             step = all_round / count
-    way = tuple(axis.direction * (-1 if shape.reverse else 1))
+    is_reversed = shape.reverse and not shape.both_ways
+    way = tuple(axis.direction * (-1 if is_reversed else 1))
     about = tuple(axis.position)
-    return [turning(step * number, way, about) for number in range(1, count)]
+    return [
+        turning(step * number, way, about)
+        for number in _steps(count, both_ways=shape.both_ways)
+    ]
 
 
 def _transform(

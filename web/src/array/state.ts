@@ -37,6 +37,8 @@ export interface Draft {
   goesBy: "count" | "distance";
   by: [string, string, string];
   toLast: boolean;
+  /** Whether the original is the middle one. Only `goesBothWays` says if it can be. */
+  bothWays: boolean;
   reverse: boolean;
   /** How much of a circle it takes. All of it if this is empty. */
   angle: string;

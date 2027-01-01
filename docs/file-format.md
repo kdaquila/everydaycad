@@ -440,12 +440,17 @@ A step of the kind `array` repeats something, and stays live. With a `part`, it 
 
   | `kind` | Where the copies go |
   |---|---|
-  | `line` | `count`, and either `axis` with `distance`, or `by`, which is x, y and z. With `"to_last": true` that is how far the last one is from the original. `"reverse": true` goes against the axis |
-  | `circle` | Around `axis`, and turned along. `count` or `distance`. `angle` is how far around the last one is, and without it they go all the way |
+  | `line` | `count`, and either `axis` with `distance`, or `by`, which is x, y and z. With `"to_last": true` that is how far the last one is from the original. `"reverse": true` goes against the axis. `"both_ways": true` is below |
+  | `circle` | Around `axis`, and turned along. `count` or `distance`. `angle` is how far around the last one is, and without it they go all the way. `"both_ways": true` is below, and needs an `angle` |
   | `curve` | Along `path`, which has the same pieces as that of a sweep. `count` or `distance`. It starts where the path is nearest to the original. `"align": false` doesn't turn them along |
   | `transform` | Each one is turned by `angle` around `axis` and then moved by `by`, seen from the one before. Has a `count` |
   | `points` | At the points of `sketch` that nothing is drawn with. `first` is the point where the original is |
 
+- **Both ways.** With `"both_ways": true` in a `line` or a `circle`, the original is the middle one, with as many copies on one side as on the other. So a hole on the center line makes a centered row.
+  - The `count` has to be odd. An even one is a problem, also if it comes from a formula. With a `distance` on a circle, as many go on each side as fit in half of the `angle`.
+  - With `to_last`, `distance` or `by` is the length of the whole row, from end to end. The `angle` of a circle is from end to end too.
+  - 2 and 3 are next to the original, 4 and 5 next to those, and so on. The even ones are on the side that the axis or `by` points to, and for a circle on the one that the right-hand rule goes to. `reverse` makes no difference.
+  - In a grid, each of the two arrays has its own.
 - **Numbers.** The original is 1, and the copies go on from 2. A number stays with its copy, whatever the count is. At points, a copy goes by the id of its point. `skip` has the copies to leave out. In a grid a copy is a whole row or column, so it can't leave out a single spot.
 - **Names.** What the original calls `peg/top` is `row/3(peg/top)` on copy 3, and `row/p4(peg/top)` at the point p4. For an edge, that goes for each of its faces that is on what is repeated: `plate/top & row/3(peg/l1)`. A grid puts one in another: `grid/2(row/3(peg/top))`.
 - **The original leads.** A fillet or chamfer on an edge of the original goes on that edge of every copy as well, whether it comes before the array or after it. One on an edge of a copy is only there. If a copy has no such edge, as where it hangs over the side, it goes without. If one on the original can't be found, the step is a problem, as always.

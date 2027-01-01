@@ -136,6 +136,9 @@ select,.f input{background:#1a1c1e;border:1px solid #45494d;border-radius:5px;pa
 .f input,.f select{width:100%}
 .f .num{display:flex;align-items:center;gap:6px;color:var(--dim)}
 .f .num input{color:var(--ink)}
+.f .two{display:flex;border-radius:5px;overflow:hidden;background:#1a1c1e}.f .two button{flex:1;padding:5px 2px}.f .two [aria-pressed=true]{background:var(--act);color:#fff}
+.f.go{display:block}.f.go .two{margin-top:4px}.f.tick{display:flex}.f.tick input{width:16px;height:16px;margin:0}
+.odd{margin:0;padding:0 12px;color:#ff8f87}
 .chips{display:grid;gap:4px}
 .edges{display:grid;gap:5px;padding:5px 12px;margin-bottom:10px}.edges>span:first-child{color:var(--dim)}
 .chips .edge{display:flex;background:#1a3a61;border-radius:5px;padding:4px 4px 4px 8px;font-size:13px;line-height:1.35}

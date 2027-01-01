@@ -106,7 +106,17 @@ const Model = (() => {
           const p = prisms.get(e.ext);
           if (!p) continue;
           const m = Math.min(p.rc.x1 - p.rc.x0, p.rc.y1 - p.rc.y0) / 2, r = Math.max(0, +f.r || 0);
-          if (e.kind === 'v') p.vr[e.i] = Math.min(r, m); else p.tr = Math.min(r, m * .96, p.h * .96);
+          for (const q of [p, ...[...prisms.values()].filter(c => c.of === p.id)]) // the original leads, so its copies get it too
+            if (e.kind === 'v') q.vr[e.i] = Math.min(r, m); else q.tr = Math.min(r, m * .96, q.h * .96);
+        }
+      } else if (f.type === 'array') {
+        const p = prisms.get(f.of), n = Math.round(+f.count);
+        if (!p || !(n > 1) || n > 50 || (f.both && n % 2 === 0)) continue;
+        const d = (f.dist || 0) * (f.whole ? 1 / (n - 1) : 1) * (f.back && !f.both ? -1 : 1);
+        for (let k = 1; k < n; k++) { // both ways, they go out from the middle by turns
+          const at = d * (f.both ? Math.ceil(k / 2) * (k % 2 ? 1 : -1) : k), x = f.axis === 'Y' ? 0 : at, y = f.axis === 'Y' ? at : 0;
+          const id = `${p.id}~${k + 1}`, rc = { x0: p.rc.x0 + x, x1: p.rc.x1 + x, y0: p.rc.y0 + y, y1: p.rc.y1 + y };
+          prisms.set(id, { ...p, id, of: p.id, rc, vr: [...p.vr], name: `${p.name}, copy ${k + 1}` });
         }
       }
     }

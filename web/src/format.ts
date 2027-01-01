@@ -1440,9 +1440,13 @@ export interface LineArray {
    */
   by?: [Size, Size, Size];
   /**
-   * True if distance or by is how far the last one is from the original, with the others spread evenly between them.
+   * True if distance or by is how far the last one is from the original, with the others spread evenly between them. With both_ways, it is the length of the whole row, from end to end.
    */
   to_last?: boolean;
+  /**
+   * True if the original is the middle one, with the same number of copies on both sides. The count then has to be odd. 2 and 3 are next to the original, 4 and 5 next to those, and so on, with the even ones on the side that the axis or by points to. reverse makes no difference then.
+   */
+  both_ways?: boolean;
 }
 /**
  * Around an axis, at the distance from it where the original is. Give count or distance. The copies turn along.
@@ -1469,6 +1473,10 @@ export interface CircleArray {
    * True to go around the opposite way.
    */
   reverse?: boolean;
+  /**
+   * True if the original is the middle one, with the same number of copies on both sides. Needs angle, which is then from end to end, half of it each way. A count has to be odd. 2 and 3 are next to the original, 4 and 5 next to those, and so on, with the even ones on the side that the right-hand rule goes to. reverse makes no difference then.
+   */
+  both_ways?: boolean;
 }
 /**
  * Along lines, curves and edges. It starts at the place on them that is nearest to the middle of the original, and goes on to the end. A closed curve is gone around once. Give count or distance.

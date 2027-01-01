@@ -32,7 +32,7 @@ import {
 } from "@/state/repeating";
 import { say, useWindow } from "@/state/window";
 
-import { ASK_WHAT, draftOf, isEmpty, startNow, whyNotReady } from "./choices";
+import { ASK_WHAT, canGoBothWays, draftOf, isEmpty, startNow, whyNotReady } from "./choices";
 import { saving } from "./look";
 import { type Draft, isArraying, type Picking, type ShapeKind, useArray } from "./state";
 
@@ -100,7 +100,10 @@ export function editArray(id: string | undefined) {
 /** Changes something in the panel. */
 export function choose(chosen: Partial<Draft>) {
   const { draft } = get();
-  if (draft) set({ draft: { ...draft, isTouched: true, ...chosen } });
+  if (!draft) return;
+  // A count that is typed while the choice isn't there is for one way, so it can't be wrong later.
+  const oneWay = "count" in chosen && !canGoBothWays(draft) && { bothWays: false };
+  set({ draft: { ...draft, isTouched: true, ...oneWay, ...chosen } });
 }
 
 /** What the next click is for. That alone changes nothing. */
@@ -136,6 +139,7 @@ export function chooseKind(kind: ShapeKind) {
   const next: Draft = {
     ...draft,
     kind,
+    bothWays: false,
     axis: isPicked ? draft.axis : LIKELY[kind],
     // Copies at points have other numbers.
     skip: kind === "points" || draft.kind === "points" ? [] : draft.skip,

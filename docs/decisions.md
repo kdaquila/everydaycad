@@ -250,6 +250,9 @@ Until [issue 332](https://github.com/kdaquila/everydaycad/issues/332), every pan
   - **A part that is used isn't deleted.** It only has no solid of its own any more, and its joints, rigid groups and material are off. Undoing or deleting the step brings all of it back. The panel says so.
   - The used parts can be kept too, as with a tool that cuts several others.
 - One Array tool, which repeats features or whole parts along a line, a circle or a curve, by a move and turn from one to the next, or at the points of a sketch. Mirror is separate.
+  - **Copies go one way or both ways,** along a line or over a part of a circle. Both ways, the original is the middle one, so a hole on the center line makes a centered row, whatever the count and the distance are.
+  - **Both ways needs an odd count,** as there is no middle one otherwise. The row is never shifted to make an even count fit, because earlier steps have made the original where it is already.
+  - Both ways, a length or an angle over all copies is from end to end. The copies are numbered from the middle out, by turns, so a larger count only adds some at the ends.
 - Mirror, outside a sketch, works on a part or on features of one, across a flat face, a plane or a UCS. It is the same button as in a sketch.
   - **Join** makes the other half one with the part, without a line between them. It starts on this.
   - **New part** makes a linked, flipped part, such as a left bracket of a right one.
