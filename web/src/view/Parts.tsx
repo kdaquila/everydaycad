@@ -141,10 +141,9 @@ function makeMaterials(
     const surface = {
       ...options,
       ...(thread && {
-        ...(thread.normal && {
-          normalMap: thread.normal,
-          clearcoatNormalMap: thread.normal,
-        }),
+        ...(thread.normal
+          ? { normalMap: thread.normal, clearcoatNormalMap: thread.normal }
+          : { vertexColors: true }),
         map: thread.shade,
         // Or lacquer and black plastic would shine in the root too.
         clearcoatMap: thread.shade,
@@ -204,7 +203,7 @@ const makeAllMaterials = (
   ...makeMaterials(isXray, shading, wires),
   ...makeCutMaterials(isXray, shading, index % 2 === 1),
   ...(thread ? makeMaterials(isXray, shading, wires, thread).slice(0, 2) : []),
-  // The grooves lean by themselves.
+  // The grooves lean by themselves, and say how much light gets into them.
   ...(thread ? makeMaterials(isXray, shading, wires, { shade: thread.shade }).slice(0, 2) : []),
 ];
 

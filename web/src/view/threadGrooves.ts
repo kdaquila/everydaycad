@@ -23,6 +23,8 @@ import { type Face, type Solid, threadStart } from "@/server/shapes";
 const [CREST, ROOT] = [0.03, 0.025];
 /** How deep a groove is, for the pitch. */
 const DEPTH = 0.55;
+/** How much light gets to the bottom of a groove. Realistic can't work that out by itself, but a render does. */
+const DIM = 0.45;
 /** One flat piece covers no more than this much of a turn, in radians. */
 const FINEST = 0.14;
 /** A longer thread stays flat, as its grooves would be too much to draw. */
@@ -272,6 +274,7 @@ function makeGrooves({ radius, length, pitch, isHole, hand, first, rings }: Roun
   const places: [number[], number[]] = [[], []];
   const normals: [number[], number[]] = [[], []];
   const turns: number[] = [];
+  const lights: number[] = [];
   const triangles: number[] = [];
 
   const turnAt = (angle: number, z: number) => first + z / pitch - (hand * angle) / FULL;
@@ -306,6 +309,8 @@ function makeGrooves({ radius, length, pitch, isHole, hand, first, rings }: Roun
       normals[at]!.push(normal.x, normal.y, normal.z);
     });
     turns.push(turnAt(column.angle, z), 0);
+    const light = 1 - ((1 - DIM) * depth) / DEPTH;
+    lights.push(light, light, light);
     return turns.length / 2 - 1;
   };
   const depthOn = ({ angle }: Column, z: number) => depthAt(turnAt(angle, z));
@@ -365,7 +370,7 @@ function makeGrooves({ radius, length, pitch, isHole, hand, first, rings }: Roun
       before = now;
     }
   }
-  return { places, normals, turns, triangles };
+  return { places, normals, turns, lights, triangles };
 }
 
 const numbers = (values: number[], wide: number) =>
@@ -381,14 +386,16 @@ export function deepGrooves(thread: RoundThread) {
     .setIndex(triangles);
 }
 
-/** The same, but flat like the pattern, with the deep ones to morph to. */
+/** The same, but flat like the pattern, with the deep ones to morph to. Those are darker farther down. */
 function growingGrooves(thread: RoundThread) {
-  const { places, normals, turns, triangles } = makeGrooves(thread);
+  const { places, normals, turns, lights, triangles } = makeGrooves(thread);
   const grooves = new BufferGeometry()
     .setAttribute("position", numbers(places[0], 3))
     .setAttribute("normal", numbers(normals[0], 3))
     .setAttribute("uv1", numbers(turns, 2))
     .setIndex(triangles);
+  grooves.setAttribute("color", numbers(Array<number>(lights.length).fill(1), 3));
+  grooves.morphAttributes.color = [numbers(lights, 3)];
   grooves.morphAttributes.position = [numbers(places[1], 3)];
   grooves.morphAttributes.normal = [numbers(normals[1], 3)];
   return grooves;

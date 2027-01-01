@@ -169,4 +169,10 @@ test("they start out flat, like the pattern", () => {
   expect(grown!.count).toBe(deep.count);
   const apart = Array.from(deep.array, (value, at) => Math.abs(value - grown!.array[at]!));
   expect(Math.max(...apart)).toBeLessThan(1e-4);
+
+  // Only the deep ones are darker at the bottom.
+  const [flat, dark] = [grooves.getAttribute("color"), grooves.morphAttributes.color![0]!];
+  expect(new Set(flat.array)).toEqual(new Set([1]));
+  expect(Math.max(...dark.array)).toBe(1);
+  expect(Math.min(...dark.array)).toBeCloseTo(0.45);
 });
