@@ -9,6 +9,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 /* ---------- icons ---------- */
 const box = '<path d="M3 7l7-4 7 4v7l-7 4-7-4zM3 7l7 4 7-4M10 11v7"/>';
 const I = {
+  camera: '<path d="M2.5 6.5h3L7 4h6l1.5 2.5h3V16h-15z"/><circle class="f" cx="10" cy="11" r="3"/>', rename: '<path d="M4 16l1-4 8-8 3 3-8 8z"/>',
   select: '<path d="M5 3l10 7-5 1-2 5z"/>',
   sketch: '<path d="M3 13l5-9 9 3-4 9z"/><path class="f" d="M9 11l5-5 2 2-5 5H9z"/>',
   rect: '<path d="M4 5h12v10H4z"/><circle class="f" cx="4" cy="5" r="1.6"/><circle class="f" cx="16" cy="15" r="1.6"/>',
@@ -122,10 +123,10 @@ const LIB = [
   mat('Rubber, stone and ceramic', 'Terracotta', '#b9653f', .95, 0, 0, 'clay ceramic pottery rough matte brick'),
 ];
 
-const LAY = { Model: { left: { size: 176, tabs: ['actions'], on: 'actions' }, right: { size: 250, tabs: ['model', 'material'], on: 'model' }, bottom: { size: 230, tabs: ['vars'], on: 'vars', closed: true } } };
+const LAY = { Model: { left: { size: 176, tabs: ['actions'], on: 'actions' }, right: { size: 250, tabs: ['model', 'material'], on: 'model' }, bottom: { size: 230, tabs: ['vars', 'cams'], on: 'vars', closed: true } } };
 const PINS = [['Sketch', ['sketch', 'rect', 'circle', 'dim']], ['Constraints', ['coin', 'hv', 'mid']], ['Solid', ['extrude', 'cut', 'fillet']]];
 // Layouts saved by an earlier version may name panels that no longer exist.
-const tidy = L => { const seen = new Set(), ok = ['actions', 'model', 'material', 'vars']; for (const a of ['left', 'right', 'bottom']) { L[a].tabs = L[a].tabs.filter(t => ok.includes(t) && !seen.has(t) && seen.add(t)); if (L[a].tabs.length < 2) L[a].stack = false; } for (const [t, a] of [['actions', 'left'], ['model', 'right'], ['material', 'right'], ['vars', 'bottom']]) if (!seen.has(t)) { L[a].tabs.push(t); if (t === 'vars') L[a].closed = true; } return L; };
+const tidy = L => { const seen = new Set(), ok = ['actions', 'model', 'material', 'vars', 'cams']; for (const a of ['left', 'right', 'bottom']) { L[a].tabs = L[a].tabs.filter(t => ok.includes(t) && !seen.has(t) && seen.add(t)); if (L[a].tabs.length < 2) L[a].stack = false; } for (const [t, a] of [['actions', 'left'], ['model', 'right'], ['material', 'right'], ['vars', 'bottom'], ['cams', 'bottom']]) if (!seen.has(t)) { L[a].tabs.push(t); if (a === 'bottom' && L[a].tabs.length < 2) L[a].closed = true; } return L; };
 let S = { v: 3, file: seed(), dirty: false, L: clone(LAY.Model), lname: 'Model', mine: {}, recent: [], pins: clone(PINS), shut: {}, shade: 'edges', edgeOp: 1, xray: false, grid: true, eyes: {}, foldO: true, foldR: false, sketches: true,
   snapOn: true, ortho: false, light: { k: 'Studio', rot: 0, bright: 1 }, steps: {} };
 try { S.mine = JSON.parse(localStorage.getItem('cadmock-layouts') || '{}'); for (const k in S.mine) tidy(S.mine[k]); } catch { S.mine = {}; }
@@ -249,7 +250,8 @@ const say = t => { msg = t; hint(); };
 function undo(from, to) { msg = "";
   if (editing('sketch')) { S.file = edit.u.pop(); drawing = drag = null; clearPick(); tool = 'select'; return all(); }
   giveWay(); const h = H; if (!h[from].length) return;
-  h[to].push(snapFile()); S.file = h[from].pop(); S.dirty = true; sel = []; all();
+  const was = JSON.stringify(looking()); h[to].push(snapFile()); S.file = h[from].pop(); S.dirty = true; sel = []; all();
+  if (looking() && JSON.stringify(looking()) !== was) look(lookId); // the view goes along with the camera that it looks through
 }
 const mark1 = () => edit.u.push(snapFile());
 const nextName = (t, base) => { const n = doc().feats.map(f => f.name.match(new RegExp('^' + base + ' (\\d+)$'))?.[1] | 0); return `${base} ${Math.max(0, ...n) + 1}`; };
@@ -395,7 +397,7 @@ function size() {
   const p = Math.min(2, devicePixelRatio || 1);
   R.setPixelRatio(p); R.setSize(W, Hh, false); over.width = W * p; over.height = Hh * p; g2.setTransform(p, 0, 0, p, 0, 0);
   const bar = $('#viewbar').offsetHeight; $('#nav').style.top = (bar || 32) + 16 + 'px';
-  dirty = true; placePanel();
+  drawLook(); dirty = true; placePanel();
 }
 const VF = asp => asp < 1 ? clamp(32 / asp, 32, 75) : 32, halfH = (k, asp) => k.dist * Math.tan(VF(asp) * Math.PI / 360);
 function place(c, k, asp) {
@@ -404,6 +406,7 @@ function place(c, k, asp) {
 }
 let anim = null;
 function fly(k, done) {
+  leaveCam();
   const a = { t: cam.t.clone(), yaw: cam.yaw, pitch: cam.pitch, dist: cam.dist }; let dy = (k.yaw - a.yaw) % (2 * Math.PI); if (dy > Math.PI) dy -= 2 * Math.PI; if (dy < -Math.PI) dy += 2 * Math.PI;
   anim = { a, k: { ...k, t: k.t.clone() }, dy, done, s: performance.now(), d: calm.matches ? 1 : 380 }; dirty = true;
 }
@@ -431,13 +434,31 @@ const straight = k => Math.abs(k.pitch) > 1.5 || (Math.abs(k.pitch) < .01 && Mat
 const goal = () => anim ? anim.k : cam; // where the view is heading, so quick key presses add up
 function turn(yaw, pitch, flat) { if (!flat) autoO = false; fly({ ...goal(), yaw, pitch: clamp(pitch, -1.5695, 1.5695) }, () => { autoO = !!flat; drawView(); }); drawView(); step('cube'); }
 function face(x, y, z) { const f = !x + !y + !z === 2; turn(x || y ? Math.atan2(y, x) : -Math.PI / 2, Math.atan2(z, Math.hypot(x, y)), f); }
-function flipOrtho() { if (S.ortho || autoO) S.ortho = autoO = false; else S.ortho = true; dirty = true; drawView(); }
+function flipOrtho() { leaveCam(); if (S.ortho || autoO) S.ortho = autoO = false; else S.ortho = true; dirty = true; drawView(); }
 function goHome() { autoO = false; fly(HOME); drawView(); }
 function zoomTo(picked) {
   const pts = [], add = g => { const o = g.attributes.position; for (let i = 0; i < o.count; i++) pts.push(new V3().fromBufferAttribute(o, i)); };
   if (picked) for (const s of sel) { if (s.t === 'feat' || s.t === 'part') geo.faces.filter(f => (s.t === 'part' ? f.part : f.ext) === s.id).forEach(f => add(f.geo)); else if (s.t === 'face') add(item(s).geo); else pts.push(...(s.t === 'edge' ? item(s).pts : [item(s).p])); }
   if (!pts.length) geo.faces.forEach(f => add(f.geo)); if (!pts.length) return goHome();
   const b = new THREE.Box3().setFromPoints(pts), q = b.getBoundingSphere(new THREE.Sphere()), a = Math.min(1, W / Hh); fly({ ...cam, t: q.center, dist: clamp(Math.max(6, q.radius) * 1.15 / Math.sin(VF(W / Hh) * Math.PI / 360) / a, 40, 1500) });
+}
+/* Saved cameras. Either the view looks through one, or it is free. Whatever moves it leaves the camera. */
+let lookId = null, edgeOn = true;
+const cams = () => file().docs[file().di].cams ??= [], looking = () => cams().find(c => c.id === lookId);
+const viewNow = () => { const { t, yaw, pitch, dist } = goal(); return { t: t.toArray(), yaw, pitch, dist, flat: S.ortho || autoO }; };
+function leaveCam() { if (!lookId) return false; lookId = null; drawCams(); return true; }
+function look(id) { const c = cams().find(c => c.id === id); if (!c) return; fly({ ...c, t: new V3(...c.t) }); autoO = false; S.ortho = c.flat; lookId = id; drawView(); drawCams(); }
+function saveCam() { const shape = looking()?.shape || '4:3', id = uid(); let n = 1; while (cams().some(c => c.name === 'Camera ' + n)) n++; touch(snapFile()); cams().push({ id, name: 'Camera ' + n, shape, ...viewNow() }); look(id); }
+function moveCam(c) { touch(snapFile()); Object.assign(c, viewNow()); look(c.id); }
+function drawLook() { // its name with the way out, and the edge of its picture
+  const c = looking(), b = $('#lookb'), p = $('#pic'); b.hidden = !c; p.hidden = !c || !edgeOn || !!editing('sketch'); if (!c) return;
+  b.innerHTML = `${ic('camera')}<span>${esc(c.name)}</span><button aria-label="Leave this camera" title="Leave this camera (Esc). The view stays where it is.">✕</button>`; b.querySelector('button').onclick = leaveCam;
+  const [w, h] = c.shape.split(':'), r = w / h; p.style.aspectRatio = r; p.style.height = 100 / 1.1 * Math.min(1, W / Hh / r) + '%';
+}
+function drawCams() {
+  const now = looking(), e = P.cams.el; if (lookId && !now) lookId = null;
+  e.innerHTML = `<div><button class="save">+ Save this view</button>${cams().map(c => `<div class="row ${c === now ? 'sel' : ''}" data-cam="${c.id}" tabindex="0">${ic('camera')}<span class="n">${esc(c.name)}</span><button data-cm="${c.id}" aria-label="Options for ${esc(c.name)}">⋯</button></div>`).join('') || '<p>No cameras yet. Save a view to come back to it later.</p>'}</div>` + (now ? `<div class="set"><label>Shape <select data-k="shape">${['16:9', '3:2', '4:3', '1:1', '3:4', '2:3', '9:16'].map(x => `<option ${x === now.shape ? 'selected' : ''}>${x}</option>`).join('')}</select></label><label>Lens <select data-k="flat"><option>Perspective</option><option ${now.flat ? 'selected' : ''}>Orthographic</option></select></label><label><input type="checkbox" ${edgeOn ? 'checked' : ''}> Edge of the picture</label></div>` : '');
+  drawLook();
 }
 const px = v => { const p = v.clone().project(C); return { x: (p.x + 1) / 2 * W, y: (1 - p.y) / 2 * Hh }; };
 const ray = new THREE.Raycaster(), setRay = (x, y) => ray.setFromCamera({ x: x / W * 2 - 1, y: 1 - y / Hh * 2 }, C);
@@ -688,7 +709,7 @@ function handle() {
 
 /* ---------- pointer ---------- */
 let down = null, lastX = 0, lastY = 0;
-function orbit(dx, dy) { if (autoO) { autoO = false; drawView(); } cam.yaw -= dx * .008; cam.pitch = clamp(cam.pitch + dy * .008, -1.5695, 1.5695); dirty = true; }
+function orbit(dx, dy) { leaveCam(); if (autoO) { autoO = false; drawView(); } cam.yaw -= dx * .008; cam.pitch = clamp(cam.pitch + dy * .008, -1.5695, 1.5695); dirty = true; }
 const at = e => { const r = over.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
 over.oncontextmenu = e => e.preventDefault();
 over.onpointerdown = e => {
@@ -716,7 +737,7 @@ over.onpointermove = e => {
       dirty = true; return;
     }
     if (!down.moved) return; if (anim) { const g = anim.done; anim = null; if (editing('sketch')) g?.(); }
-    if (down.b === 2 || down.sh) { const k = 2 * halfH(cam, W / Hh) / Hh, m = C.matrixWorld.elements; cam.t.addScaledVector(new V3(m[0], m[1], m[2]), -dx * k).addScaledVector(new V3(m[4], m[5], m[6]), dy * k); }
+    if (down.b === 2 || down.sh) { leaveCam(); const k = 2 * halfH(cam, W / Hh) / Hh, m = C.matrixWorld.elements; cam.t.addScaledVector(new V3(m[0], m[1], m[2]), -dx * k).addScaledVector(new V3(m[4], m[5], m[6]), dy * k); }
     else orbit(dx, dy);
     dirty = true; return;
   }
@@ -752,7 +773,7 @@ over.onpointerup = e => {
 };
 over.ondblclick = e => { const f = editing('sketch'), [x, y] = at(e); if (!f) return; const h = hitCon(x, y, !hitSketch(f, x, y)); if (h?.dim) { closePop(); askDim(f, h.k, h.x, h.y); } };
 over.onpointercancel = () => { down = drag = null; };
-over.addEventListener('wheel', e => { e.preventDefault(); cam.dist = clamp(cam.dist * Math.exp(clamp(e.deltaY, -120, 120) * .0013), 40, 1500); if (anim) { const g = anim.done; anim = null; if (editing('sketch')) g?.(); } dirty = true; }, { passive: false });
+over.addEventListener('wheel', e => { e.preventDefault(); leaveCam(); cam.dist = clamp(cam.dist * Math.exp(clamp(e.deltaY, -120, 120) * .0013), 40, 1500); if (anim) { const g = anim.done; anim = null; if (editing('sketch')) g?.(); } dirty = true; }, { passive: false });
 
 /* ---------- overlay drawing ---------- */
 const line = (pts, c, w, dash = []) => { g2.beginPath(); pts.forEach((p, i) => i ? g2.lineTo(p.x, p.y) : g2.moveTo(p.x, p.y)); g2.strokeStyle = c; g2.lineWidth = w; g2.setLineDash(dash); g2.stroke(); g2.setLineDash([]); };
@@ -926,7 +947,7 @@ function drawRead() { const f = facts(); $('#read').hidden = !f.length; $('#read
 $('#read').onclick = e => { const v = e.target.closest('[data-copy]')?.dataset.copy; if (!v) return; const n = v.replace(/[^\d.\-]/g, '').replace(/\.$/, '') || v; navigator.clipboard?.writeText(n).then(() => say(`Copied ${n}.`), () => say("The browser didn't allow copying here.")); };
 
 /* ---------- panels ---------- */
-const P = { actions: { name: 'Actions', el: el('div', 'p-actions') }, model: { name: 'Model', el: el('div', 'p-model') }, material: { name: 'Material', el: el('div', 'p-material') }, vars: { name: 'Variables', el: el('div', 'p-vars') } };
+const P = { actions: { name: 'Actions', el: el('div', 'p-actions') }, model: { name: 'Model', el: el('div', 'p-model') }, material: { name: 'Material', el: el('div', 'p-material') }, vars: { name: 'Variables', el: el('div', 'p-vars') }, cams: { name: 'Cameras', el: el('div', 'p-cams') } };
 function el(t, id) { const e = document.createElement(t); e.id = id; return e; }
 
 /* ---------- hover cards, pictures rendered by the app itself ---------- */
@@ -1031,6 +1052,18 @@ function copyDoc(d) { // the copy gets its own dimension names, and its formulas
   for (const f of c.feats) for (const k in f.e || {}) { swap.forEach(([a], i) => { f.e[k] = Expr.rename(f.e[k], a, `__${i}`); }); swap.forEach(([, b], i) => { f.e[k] = Expr.rename(f.e[k], `__${i}`, b); }); } return c;
 }
 function ask(x, y, label, val, done) { popup(x, y, [], { find: label }); const i = $('#pq'); i.value = val; i.select(); i.oninput = null; i.onkeydown = v => { v.stopPropagation(); if (v.key === 'Escape') closePop(); const n = i.value.trim(); if (v.key !== 'Enter' || !n) return; closePop(); done(n); }; }
+
+/* ---------- the Cameras panel ---------- */
+P.cams.el.onclick = e => {
+  if (e.target.closest('.save')) return saveCam(); const m = e.target.closest('[data-cm]'), r = e.target.closest('[data-cam]'); if (!m) return r && look(r.dataset.cam);
+  const c = cams().find(c => c.id === m.dataset.cm), q = m.getBoundingClientRect(), on = c === looking();
+  popup(q.left, q.bottom + 4, [{ n: 'Rename', i: 'rename', f: () => ask(q.left, q.bottom + 4, 'New name', c.name, n => { touch(snapFile()); c.name = n; all(); }) }, { n: 'Move camera here', i: 'camera', off: on, tip: on ? "You look through it, so it's here already." : 'Gives this camera the view as it is now.', f: () => moveCam(c) }, { n: 'Delete', i: 'del', f: () => { touch(snapFile()); cams().splice(cams().indexOf(c), 1); all(); } }]);
+};
+P.cams.el.onkeydown = e => { if (e.key === 'Enter' && e.target.dataset.cam) { e.stopPropagation(); look(e.target.dataset.cam); } };
+P.cams.el.onchange = e => {
+  const c = looking(), k = e.target.dataset.k; if (!k) { edgeOn = e.target.checked; return drawLook(); }
+  touch(snapFile()); if (k === 'shape') c.shape = e.target.value; else c.flat = e.target.value === 'Orthographic'; look(c.id);
+};
 
 /* ---------- formula fields: live result, suggestions, plain-language errors ---------- */
 let ac = null;
@@ -1278,7 +1311,7 @@ addEventListener('keydown', e => {
   if (k === 'control' && !flip) { flip = true; }
   if (panelField) { if (k === 'enter') e.target.blur(); if (k === 'escape') { if (e.target.dataset.c) e.target.value = e.target.defaultValue; e.target.blur(); } return; }
   if (pie) { const n = DIR.findIndex(d => String(d[2]) === k); if (n >= 0) shutPie(n); if (k === 'escape') shutPie(-1); e.preventDefault(); return; }
-  if (k === 'escape') { if (!$('#pop').hidden) return closePop(); if (drawing) { S.file = edit.u.pop(); drawing = null; mark = null; return all(); } if (picks.length || placing) { clearPick(); msg = ''; hint(); dirty = true; return; } if (tool !== 'select') { tool = 'select'; clearPick(); mark = null; msg = ''; return all(); } if (conSel) { conSel = null; msg = ''; hint(); syncRows(); dirty = true; return; } if (edit) return giveWay(); want = null; sel = []; msg = ''; return all(); }
+  if (k === 'escape') { if (!$('#pop').hidden) return closePop(); if (drawing) { S.file = edit.u.pop(); drawing = null; mark = null; return all(); } if (picks.length || placing) { clearPick(); msg = ''; hint(); dirty = true; return; } if (tool !== 'select') { tool = 'select'; clearPick(); mark = null; msg = ''; return all(); } if (conSel) { conSel = null; msg = ''; hint(); syncRows(); dirty = true; return; } if (edit) return giveWay(); if (!want && !sel.length && leaveCam()) return; want = null; sel = []; msg = ''; return all(); }
   if (k === 'enter' && edit && !e.target.matches?.('button') && !drawing) { e.preventDefault(); return commit(); }
   if (typing) return;
   if (k === ' ') { e.preventDefault(); return search(); }
@@ -1293,7 +1326,7 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => { if (e.key === 'Control') flip = false; if (e.key === ' ' && e.target.matches?.('button')) e.preventDefault(); if (pie && e.key.toLowerCase() === pieKey && pie.i >= 0) shutPie(pie.i); });
 
 /* ---------- start ---------- */
-function all() { rebuild(); drawModel(); drawActions(); drawVars(); drawMat(); panel(); hint(); drawRead(); drawTop(); }
+function all() { rebuild(); drawModel(); drawActions(); drawVars(); drawCams(); drawMat(); panel(); hint(); drawRead(); drawTop(); }
 function everything() { drawLayout(); drawView(); drawLab(); all(); }
 let booted = false;
 function start(saved) {

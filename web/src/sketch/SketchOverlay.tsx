@@ -17,7 +17,7 @@ function BackButton() {
   useSketch((state) => state.open);
   if (!useView(hasTurnedAway)) return null;
   return (
-    <div className="pointer-events-auto absolute top-2 left-2 @max-xl:top-12">
+    <div className="pointer-events-auto absolute top-2 left-2 @max-2xl:top-12">
       <Tip
         name="Back to sketch"
         shortcut="N"

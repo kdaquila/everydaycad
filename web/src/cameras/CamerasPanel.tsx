@@ -137,6 +137,8 @@ export function CamerasPanel() {
         </div>
       </div>
       {active && <ActiveCamera camera={active} />}
+      {/* Leaving a camera must not move the buttons of the rows, as one of them is often next. */}
+      {!active && cameras.length > 0 && <div className="@xl:w-80" />}
     </div>
   );
 }
