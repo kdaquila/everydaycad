@@ -26,7 +26,7 @@ const suites: Suite[] = [
   {
     title: "Engine",
     reports: {
-      server: ["server-tests.xml", "saving-tests.xml"],
+      server: ["server-tests.xml", "blend-tests.xml", "beside-tests.xml"],
       engine: ["engine-tests-1.xml", "engine-tests-2.xml", "engine-tests-3.xml"],
     },
     file: (name) => `engine/${name.replaceAll(".", "/")}.py`,

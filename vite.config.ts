@@ -40,7 +40,12 @@ export default defineConfig({
       "part:page": { command: "node --version", dependsOn: ["web:test"] },
       "part:server": {
         command: "node --version",
-        dependsOn: ["engine:test:server", "engine:test:saving", "web:test:python"],
+        dependsOn: [
+          "engine:test:server",
+          "engine:test:blend",
+          "engine:test:beside",
+          "web:test:python",
+        ],
       },
       "part:engine": {
         command: "node --version",
@@ -108,27 +113,30 @@ export default defineConfig({
         dependsOn: ["engine:install"],
       },
       "engine:types": { command: `${engine} pyrefly check`, dependsOn: ["engine:install"] },
-      // All files go by their first letter: `b`, `i` and `s` beside `test_server.py`, where there is
-      // room, and the others side by side on one machine, in three that take about as long. The third
-      // has every letter that no other one has.
+      // Each of these takes about as long, with three of them side by side on a machine. All but the
+      // first go by the first letter of a file, and the last one has every letter that no other has.
       "engine:test:server": {
-        command: `${pytest} tests/test_server.py --junitxml=../node_modules/.tmp/server-tests.xml`,
+        command: `${pytest} tests/test_server.py tests/test_saving.py --junitxml=../node_modules/.tmp/server-tests.xml`,
         dependsOn: ["engine:install"],
       },
-      "engine:test:saving": {
-        command: `${pytest} --ignore=tests/test_server.py "--ignore-glob=tests/test_[!bis]*.py" --junitxml=../node_modules/.tmp/saving-tests.xml`,
+      "engine:test:blend": {
+        command: `${pytest} "--ignore-glob=tests/test_[!b]*.py" --junitxml=../node_modules/.tmp/blend-tests.xml`,
+        dependsOn: ["engine:install"],
+      },
+      "engine:test:beside": {
+        command: `${pytest} --ignore=tests/test_server.py --ignore=tests/test_saving.py "--ignore-glob=tests/test_[!dis]*.py" --junitxml=../node_modules/.tmp/beside-tests.xml`,
         dependsOn: ["engine:install"],
       },
       "engine:test:1": {
-        command: `${pytest} "--ignore-glob=tests/test_[!ac-f]*.py" --junitxml=../node_modules/.tmp/engine-tests-1.xml`,
+        command: `${pytest} "--ignore-glob=tests/test_[!acefhquw]*.py" --junitxml=../node_modules/.tmp/engine-tests-1.xml`,
         dependsOn: ["engine:install"],
       },
       "engine:test:2": {
-        command: `${pytest} "--ignore-glob=tests/test_[!m-quv]*.py" --junitxml=../node_modules/.tmp/engine-tests-2.xml`,
+        command: `${pytest} "--ignore-glob=tests/test_[!gjmno]*.py" --junitxml=../node_modules/.tmp/engine-tests-2.xml`,
         dependsOn: ["engine:install"],
       },
       "engine:test:3": {
-        command: `${pytest} "--ignore-glob=tests/test_[a-fim-qsuv]*.py" --junitxml=../node_modules/.tmp/engine-tests-3.xml`,
+        command: `${pytest} "--ignore-glob=tests/test_[a-jm-oqsuw]*.py" --junitxml=../node_modules/.tmp/engine-tests-3.xml`,
         dependsOn: ["engine:install"],
       },
     },
