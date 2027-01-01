@@ -44,9 +44,8 @@ export interface Listener {
 }
 
 export interface Tracing {
-  /** Goes on, or starts again after `stop`, with these. */
+  /** Goes on with these. What is there already counts. */
   aim: (wanted: Wanted) => void;
-  stop: () => void;
   end: () => void;
 }
 
@@ -106,7 +105,7 @@ export async function startTracing(
   let last = { samples: 0, isClean: false, at: 0 };
   /** Whether all samples are there, and only the grain still has to go. */
   let isDenoising = false;
-  /** Goes up with every `aim` and `stop`, so that an older one that still waits gives up. */
+  /** Goes up with every `aim`, so that an older one that still waits gives up. */
   let turn = 0;
 
   tracer.setBVHWorker(GenerateMeshBVHWorker);
@@ -232,5 +231,5 @@ export async function startTracing(
     throw problem;
   }
   run();
-  return { aim: (now) => void aim(now).catch(fail), stop: halt, end };
+  return { aim: (now) => void aim(now).catch(fail), end };
 }

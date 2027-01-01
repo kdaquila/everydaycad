@@ -28,7 +28,6 @@ import type { Listener, Tracing, Wanted } from "./tracer";
 
 const tracing = {
   aim: vi.fn<Tracing["aim"]>(),
-  stop: vi.fn<Tracing["stop"]>(),
   end: vi.fn<Tracing["end"]>(),
 };
 const startTracing =
@@ -339,7 +338,7 @@ test("the view is locked meanwhile, and free again afterwards", async () => {
   expect(whyNotRun(commandOf("top"))).toBeUndefined();
 });
 
-test("without Denoise, Stop keeps the picture so far, and Go on makes it better", async () => {
+test("without Denoise, Stop shows all the samples that are there, and Go on makes it better", async () => {
   useRender.setState({ denoise: false });
   const tell = await start();
   act(() => {
@@ -347,8 +346,12 @@ test("without Denoise, Stop keeps the picture so far, and Go on makes it better"
     tell.onProgress("rendering", 20);
   });
   await press("Stop");
-  expect(tracing.stop).toHaveBeenCalled();
-  expect(status()).toBe("Stopped at 8 samples");
+  expect(tracing.aim).toHaveBeenLastCalledWith({ samples: 20, denoise: false });
+  act(() => {
+    tell.onPicture(canvas, 20);
+    tell.onDone();
+  });
+  expect(status()).toBe("Stopped at 20 samples");
   await press("Go on");
   expect(tracing.aim).toHaveBeenLastCalledWith(expect.objectContaining({ samples: 64 }));
 });
@@ -361,7 +364,6 @@ test("with Denoise, Stop removes the grain from what there is, and shows it unti
   });
   expect(isSeen()).toBe(true);
   await press("Stop");
-  expect(tracing.stop).not.toHaveBeenCalled();
   expect(tracing.aim).toHaveBeenLastCalledWith({ samples: 20, denoise: true });
   act(() => {
     tell.onPicture(canvas, 20);

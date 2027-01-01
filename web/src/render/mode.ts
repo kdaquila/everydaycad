@@ -229,11 +229,7 @@ export function stopRender() {
   if (!render || !isBusy(render)) return false;
   // All that is left to do then is the last picture.
   if (!canStop(render)) return true;
-  if (render.shown !== undefined && !denoise) {
-    tracing?.stop();
-    const samples = render.shown;
-    set({ render: { ...render, stage: "stopped", samples, stoppedAt: samples } });
-  } else if (tracing && render.samples >= 1) {
+  if (tracing && render.samples >= 1) {
     const { samples } = render;
     set({ render: { ...render, stage: "stopping", stoppedAt: samples } });
     tracing.aim({ samples, denoise });
