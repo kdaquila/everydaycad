@@ -12,6 +12,12 @@ const PORT = "ECAD_TEST_ENGINE_PORT";
 /** In ms. Vitest has no limit of its own for what a file does before its first test. */
 const LONGEST_SCRIPT = 60_000;
 
+/** With the Python that `uv` started, which Windows leaves running otherwise. */
+function kill(python: ChildProcessWithoutNullStreams) {
+  if (process.platform === "win32") spawn("taskkill", ["/pid", String(python.pid), "/t", "/f"]);
+  else python.kill();
+}
+
 const hasEnded = ({ exitCode, signalCode }: ChildProcessWithoutNullStreams) =>
   exitCode !== null || signalCode !== null;
 
@@ -84,7 +90,7 @@ export default async function setup() {
         if (hasEnded(python)) return;
         const exited = once(python, "exit");
         python.stdin.end();
-        const tooLong = setTimeout(() => python.kill(), 5000); // It is still busy.
+        const tooLong = setTimeout(() => kill(python), 5000); // It is still busy.
         await exited;
         clearTimeout(tooLong);
       }),
@@ -125,7 +131,11 @@ export async function borrowEngine(): Promise<Engine> {
         if (socket.destroyed) reject(new Error("The engine stopped."));
         else {
           waiting.push({ resolve, reject });
-          socket.write(`${JSON.stringify(job)}\n`);
+          // Node takes these two for the end of a line as well.
+          const line = JSON.stringify(job)
+            .replaceAll("\u2028", "\\u2028")
+            .replaceAll("\u2029", "\\u2029");
+          socket.write(`${line}\n`);
         }
       }),
     giveBack() {

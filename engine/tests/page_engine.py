@@ -7,15 +7,17 @@ gets one line back.
 
 import json
 import os
+import pkgutil
 import sys
 import traceback
 from contextlib import redirect_stdout
+from importlib import import_module
 from io import StringIO
 from typing import Any
 
 from pydantic import TypeAdapter
 
-import everydaycad.importing  # noqa: F401 -- `run` only puts back what is here already.
+import everydaycad
 from everydaycad.format import FormatError
 from everydaycad.joint_desk import JointDesk
 from everydaycad.joint_desk import Question as AboutJoints
@@ -25,11 +27,18 @@ from everydaycad.sketch_desk import SketchDesk
 questions: TypeAdapter[Any] = TypeAdapter(AboutSketch | AboutJoints)
 
 
+# All of them, as `run` can only put back what is here before the script.
+modules = [
+    import_module(f"everydaycad.{it.name}")
+    for it in pkgutil.iter_modules(everydaycad.__path__)
+    if not it.name.startswith("__")
+]
+
+
 def run(script: str, given: str) -> str:
-    """What it prints, as if it had a process for itself: what it replaces in a module
-    of the engine is put back, for the next one."""
+    """What it prints. What it replaces in a module of the engine is put back, for the
+    next one, but not what it changes in a class."""
     printed, before = StringIO(), sys.stdin
-    modules = [it for name, it in sys.modules.items() if name.startswith("everydaycad")]
     kept = [(vars(module), dict(vars(module))) for module in modules]
     sys.stdin = StringIO(given)
     try:
@@ -38,7 +47,6 @@ def run(script: str, given: str) -> str:
     finally:
         sys.stdin = before
         for now, then in kept:
-            now.clear()
             now.update(then)
     return printed.getvalue()
 
