@@ -47,6 +47,11 @@ function useWheel(scroller: RefObject<HTMLDivElement | null>, isSideways: boolea
   }, [scroller, isSideways]);
 }
 
+const goToEnd = (box: HTMLElement) => {
+  box.scrollLeft = box.scrollWidth;
+  box.scrollTop = box.scrollHeight;
+};
+
 function Steps({
   file,
   document,
@@ -85,10 +90,20 @@ function Steps({
     const isLonger = !isOther && length > before.count;
     // It also stays there when a message makes the list longer. What is selected has to stay in sight.
     if (isLonger || (at === undefined && (isOther || isAtEnd.current))) {
-      box.scrollLeft = box.scrollWidth;
-      box.scrollTop = box.scrollHeight;
+      goToEnd(box);
     }
   });
+  const isFree = at === undefined;
+  useEffect(() => {
+    const box = scroller.current;
+    if (!box || !isFree) return undefined;
+    // The panel gets its final size only after it is drawn, and another one with the window.
+    const watcher = new ResizeObserver(() => {
+      if (isAtEnd.current) goToEnd(box);
+    });
+    watcher.observe(box);
+    return () => watcher.disconnect();
+  }, [isFree]);
 
   const isRelated = ({ id, part }: Step) =>
     related.has(id) || (part !== undefined && chosenParts.has(part));
