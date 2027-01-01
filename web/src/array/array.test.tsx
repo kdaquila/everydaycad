@@ -275,6 +275,29 @@ test("a circle can only go both ways over an angle", async () => {
   expect(screen.queryByRole("button", { name: "Both ways" })).toBeNull();
 });
 
+test("both ways doesn't come back by itself with an even count", async () => {
+  await start();
+  await pickStep("peg");
+  await click("Both ways");
+  await chooseIn("Shape", "circle");
+  await does(() => chooseAxis("Z"));
+  await type("Angle", "90");
+  expect(isPressed("One way")).toBe(true);
+
+  // An angle that is only typed again keeps it.
+  await click("Both ways");
+  await type("Angle", "");
+  await type("Angle", "120");
+  expect(isPressed("Both ways")).toBe(true);
+
+  await type("Angle", "");
+  await type("Count", "4");
+  await type("Angle", "90");
+  expect(isPressed("One way")).toBe(true);
+  expect(shape()).toMatchObject({ shape: { count: 4, angle: 90 } });
+  expect(shape()).not.toHaveProperty("shape.both_ways");
+});
+
 test("what can't be repeated is said, and a fillet has to come after", async () => {
   await start();
   await pickStep("soft");
