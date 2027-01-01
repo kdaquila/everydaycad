@@ -19,7 +19,7 @@ from everydaycad.worker import Build, _Desk
 FOOT = "plate/top & block/"
 TOP = "block/top & block/"
 NOTE = (
-    "There is a small crease or notch where this meets other edges. That can matter "
+    "There is a crease or notch where this meets other edges. That can matter "
     "for a simulation."
 )
 
@@ -215,6 +215,27 @@ def test_a_bevel_beside_an_earlier_one():
     part.chamfer(f"{TOP}l3", 5, name="Second")
     assert model.problems == []
     assert "second/side(block/l3+block/top)" in side_names(part)
+
+
+def test_bevels_that_meet_in_a_line_need_no_note():
+    """Only a notch is worth one, as bevels always meet in a line."""
+    model, part = block()
+    part.chamfer(f"{TOP}l1", 3, name="First")
+    drill(part)
+    part.chamfer(f"{TOP}l2", 2, name="Second")
+    part.chamfer("block/p2", 6, name="Upright")
+    assert model.problems == []
+    assert model.notes == []
+
+
+def test_a_bevel_that_ends_in_a_notch_says_so():
+    model, part = block()
+    part.chamfer(f"{FOOT}l2", 6, name="First")
+    drill(part)
+    part.chamfer("block/p2", 2, name="Upright")
+    part.chamfer(f"{FOOT}l1", 9, name="Last")
+    assert model.problems == []
+    assert "Part, step Last" in [note.place for note in model.notes]
 
 
 def test_names_last_where_edges_meet():

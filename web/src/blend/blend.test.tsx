@@ -469,7 +469,7 @@ test("changing one picks from what was there before it", async () => {
 });
 
 test("a corner that isn't smooth has a quiet note in the panel", async () => {
-  const message = "There is a small crease where this meets other edges.";
+  const message = "There is a crease where this meets other edges.";
   open(withStep(rim));
   act(() => editBlend("rim"));
   await settle();

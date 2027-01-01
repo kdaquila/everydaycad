@@ -361,7 +361,7 @@ ON_PART = (Fillet, Chamfer, Shell, Thread)
 KINDS: tuple[Kind, ...] = "fillet", "chamfer"
 
 ROUGH = (
-    "There is a small crease or notch where this meets other edges. That can matter "
+    "There is a crease or notch where this meets other edges. That can matter "
     "for a simulation."
 )
 

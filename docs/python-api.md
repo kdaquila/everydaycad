@@ -1250,7 +1250,7 @@ print(corners.sizes)  # [(5.0, ['slab/p1', 'slab/p2']), ('soft', ['slab/l3 & sla
 
 - Pass one edge or a list, as names or as what `part.edge` and `part.edges` give. Sizes can be formulas.
 - Edges that meet in a corner can be in one step or in several, also when their sizes differ. Steps right after each other are made together, so their order doesn't matter much. With something else between them, one step is still the surest way to a smooth corner.
-- `model.notes` says where a corner isn't smooth: "There is a small crease or notch where this meets other edges." That is no problem for the part, but it can matter for a simulation. Each note has `place`, `where` and `message`.
+- `model.notes` says where a corner isn't smooth: "There is a crease or notch where this meets other edges." That is no problem for the part, but it can matter for a simulation. Each note has `place`, `where` and `message`.
 - An edge that runs on smoothly into others takes them along, all the way round. Leave those out of the list.
 - `add_edges(edges, size)` and `remove_edges(edges)` change which edges it takes, `resize(size, edge)` changes the size, `sizes` lists what there is, and `model.fillets` and `model.chamfers` find a step again.
 - `side(edge)` is the name of the new face where that edge was, for a sketch or a measurement.

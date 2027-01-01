@@ -17,7 +17,7 @@ Open CASCADE makes every fillet. Here they are only put together.
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 
-from build123d import Edge, Face, Vector, Vertex
+from build123d import BoundBox, Edge, Face, Vector, Vertex
 
 from everydaycad.blend import (
     SAME,
@@ -422,8 +422,8 @@ class _Rescue:
 
     def solid(self) -> NamedSolid | None:
         part = self.ways.part
-        # Without one nearby, the twin is the same there, and it would fail again.
-        twin = self.ways.behind.sharp() if self._is_near_round() else None
+        # Otherwise the twin is the same there, and it would fail again.
+        twin = self.ways.behind.sharp() if self._is_worth_it() else None
         if twin is None:
             return None
         self.twin = twin
@@ -448,25 +448,21 @@ class _Rescue:
                 return None
         return None
 
-    def _is_near_round(self) -> bool:
-        """Whether anything is round already where these edges are to be."""
-        part = self.ways.part
+    def _is_worth_it(self) -> bool:
+        """Whether anything is round already where these edges are to be, or some of
+        them are that near to each other."""
+        names = self.ways.part.names
         round_ones = [
-            face.bounding_box() for face, own in part.names.items() if _is_round(own)
+            face.bounding_box() for face, own in names.items() if _is_round(own)
         ]
+        before: list[BoundBox] = []
         for it in self.runs:
-            for edge in (edge for run in it.runs for edge in run):
-                box = edge.bounding_box()
-                near = 2 * it.size
-                if any(
-                    all(
-                        getattr(box.min, way) - near <= getattr(other.max, way)
-                        and getattr(other.min, way) <= getattr(box.max, way) + near
-                        for way in "XYZ"
-                    )
-                    for other in round_ones
-                ):
+            for run in it.runs:
+                own = [edge.bounding_box() for edge in run]
+                others = [*round_ones, *before]
+                if any(_is_near(a, b, 2 * it.size) for a in own for b in others):
                     return True
+                before += own
         return False
 
     def _earlier(self, picked: Collection[Edge]) -> list[tuple[str, float, Edge]]:
@@ -510,12 +506,17 @@ class _Rescue:
             done = self._combined(slivers)
         except (RuntimeError, ValueError):
             return None
-        if done and not is_rough:
-            ends = [piece for it in self.picks for piece in it.dead_ends]
-            is_rough = any(_is_there(it, done) for it in ends) or self._has_crease(
-                done, parts
-            )
-        return replace(done, is_rough=is_rough) if done else None
+        if done is None:
+            return None
+        if self.ways.kind == "chamfer":  # Those always meet in a line.
+            is_rough = False
+        elif not is_rough:
+            is_rough = self._has_crease(done, parts)
+        ends = [piece for it in self.picks for piece in it.dead_ends]
+        is_rough = (
+            is_rough or any(_is_there(it, done) for it in ends) or self._has_notch(done)
+        )
+        return replace(done, is_rough=is_rough)
 
     def _slivers(
         self, picks: list[_Mapped], others: list[list[_Mapped]]
@@ -681,6 +682,40 @@ class _Rescue:
             if at != of
         )
 
+    def _has_notch(self, done: NamedSolid) -> bool:
+        """Whether a sliver ends in a wall that wasn't there before. That has the name
+        of an old face, as it is on the same surface, but no place in common with it.
+        What only makes an old face larger is no such wall."""
+        before = self.ways.part.raw_names
+        for piece, names in done.raw_names.items():
+            if piece in before or self._is_own(names):
+                continue
+            olds = [it for it, own in before.items() if set(own) & set(names)]
+            inside = _places_in(piece)
+            if not inside or _is_on_any(inside, olds):
+                continue
+            joined = next(
+                (
+                    it
+                    for it, own in done.names.items()
+                    if set(own) & set(names) and _is_on_any(inside[:1], [it])
+                ),
+                piece,
+            )
+            if not _is_on_any(_places_in(joined), olds):
+                return True
+        return False
+
+
+def _is_on_any(places: list[Vector], faces: list[Face]) -> bool:
+    return any(it.distance_to(Vertex(*at)) < SAME for it in faces for at in places)
+
+
+def _places_in(face: Face) -> list[Vector]:
+    steps = [(at + 0.5) / 6 for at in range(6)]
+    places = [face.position_at(u, v) for u in steps for v in steps]
+    return [it for it in places if face.is_inside(it)]
+
 
 def _is_there(piece: Edge, solid: NamedSolid) -> bool:
     """Whether any of an edge is still as it was, apart from its ends."""
@@ -689,6 +724,14 @@ def _is_there(piece: Edge, solid: NamedSolid) -> bool:
         _is_on([place], edge)
         for place in places
         for edge in solid.edges_around([place])
+    )
+
+
+def _is_near(a: BoundBox, b: BoundBox, far: float) -> bool:
+    return all(
+        getattr(a.min, way) - far <= getattr(b.max, way)
+        and getattr(b.min, way) <= getattr(a.max, way) + far
+        for way in "XYZ"
     )
 
 

@@ -185,7 +185,7 @@ Built for [issue 430](https://github.com/kdaquila/everydaycad/issues/430), in [b
 - **The sliver** is the difference between the twin with and without the new fillet. The edges beside it that are round already are rounded on both, which makes a smooth corner. If that can't be put on the part, they are left out, and that leaves the crease or the notch.
 - **Edges that meet go together.** If that doesn't work, they go one by one.
 - **Every boolean is checked.** Open CASCADE sometimes gives back most of the part as the sliver, or nothing. So its volume has to be the difference of the two, it has to lie along its edge, the part has to change by just that, and the solid passes the same checks as any other fillet.
-- **Poor corners** are found by looking at the faces that meet there: two round ones that weren't made together and that don't run on into each other smoothly.
+- **Poor corners** are found by looking at what is there: a wall at the end of the sliver that wasn't there before, or for fillets two round faces that don't run on into each other smoothly. Bevels always meet in a line, so only the wall counts for those. On 21 corners of a block and an L that were looked at by eye, the note was on the 9 poor ones and on no other.
 
 **How often it helps.** One edge after the other around a corner of random small parts, half of them with something else in between, by the old way and the new one on the same parts:
 

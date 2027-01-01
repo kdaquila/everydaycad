@@ -219,7 +219,7 @@ Until [issue 332](https://github.com/kdaquila/everydaycad/issues/332), every pan
   2. **On the part as it is.**
   3. **The rescue.** The same part without any fillets is rounded there, and the sliver which that takes away or adds is cut from the real part, or added to it.
   - They stay separate steps in the Outline, each with its own edges and sizes. A step only fails if none of the three works.
-  - The rescue can leave a small crease or notch where it meets other edges. Then the step has a quiet note, in the Outline, in its panel and in `model.notes`. It isn't a problem, but it matters for a simulation.
+  - The rescue can leave a crease or notch where it meets other edges. Then the step has a quiet note, in the Outline, in its panel and in `model.notes`. It isn't a problem, but it matters for a simulation.
   - A name means the same in all three, so what is built on a fillet stays there if another way takes over.
 - Shell, Combine and Move/Copy.
 - Combine works on whole parts: Join, Cut or Intersect. It is a step of the part that stays.
