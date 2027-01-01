@@ -75,9 +75,12 @@ vi.mock("three/webgpu", () => ({
 
 let now = 0;
 let told: string[] = [];
+/** The samples that it said last. */
+let said = 0;
 let tracing: Tracing | undefined;
 const listener: Listener = {
-  onProgress: (stage) => {
+  onProgress: (stage, samples) => {
+    said = samples;
     if (stage === "denoising") told.push(stage);
   },
   onPicture: (_, samples, hasGaps) =>
@@ -184,6 +187,23 @@ test("a few slow pixels don't keep the picture from showing", async () => {
   reach(16);
   clean();
   expect(news()).toEqual(["grain 16", "denoising", "clean 16", "done"]);
+});
+
+test("what it says goes with what shows, and counts on under a clean picture", async () => {
+  const to = await start({ samples: 16, denoise: true });
+  reach(3);
+  // Too soon for a picture.
+  now -= 500;
+  reach(5);
+  expect([news(), said]).toEqual([["grain 3"], 3]);
+  reach(5);
+  expect([news(), said]).toEqual([["grain 5"], 5]);
+  reach(16);
+  clean();
+  await aim(to, { samples: 64, denoise: true });
+  now -= 500;
+  reach(18);
+  expect([news(), said]).toEqual([["grain 16", "denoising", "clean 16", "done"], 18]);
 });
 
 test("Stop draws it again once the slow pixels have caught up", async () => {

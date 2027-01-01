@@ -23,7 +23,7 @@ const TURN = 30;
  */
 const BOUNCES = 32;
 /** While the samples come in, there is a new picture after each one, but not before this many milliseconds. */
-const EVERY = 400;
+const EVERY = 250;
 
 export interface Wanted {
   samples: number;
@@ -216,10 +216,14 @@ export async function startTracing(
     if (isDenoising) return;
     take(counts);
     const samples = Math.min(Math.floor(average), wanted.samples);
-    onProgress("rendering", samples);
-    if (counts.finished >= 1) settle();
+    if (counts.finished >= 1) {
+      settle();
+      return;
+    }
     // A clean picture only makes room for one that has more samples.
-    else if (samples > last.samples && performance.now() - last.at >= EVERY) show(samples, false);
+    if (samples > last.samples && performance.now() - last.at >= EVERY) show(samples, false);
+    // What it says goes with what shows. Only while a clean picture stays, it says how far it is.
+    onProgress("rendering", last.isClean ? samples : last.samples);
   }
 
   tracer.addEventListener("progress", ({ stage, samples }) => {
