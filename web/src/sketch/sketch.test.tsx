@@ -337,7 +337,7 @@ test("points are where the engine put them, until they are moved", async () => {
   expect(useSketch.getState().mark).toMatchObject({ at: [4, 7], name: "Point" });
 });
 
-test("Ctrl and the Snapping button turn snapping off", async () => {
+test("Ctrl and Snapping in the View menu turn snapping off", async () => {
   await user.keyboard("s{Enter}");
 
   await move([0.3, 0.4]);
@@ -350,7 +350,8 @@ test("Ctrl and the Snapping button turn snapping off", async () => {
   await nextFrame();
   expect(useSketch.getState().mark?.name).toBe("Origin");
 
-  await user.click(screen.getByRole("button", { name: "Snapping" }));
+  await user.click(screen.getByRole("button", { name: "View" }));
+  await user.click(await screen.findByRole("checkbox", { name: "Snapping" }));
   await nextFrame();
   expect(useSketch.getState().mark?.name).toBeUndefined();
 });

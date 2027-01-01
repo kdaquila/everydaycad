@@ -53,22 +53,29 @@ test("the name of the app is before the name of the file, and isn't part of its 
   expect(app.closest("button")).toBeNull();
 });
 
-test("every button over the view has a drawing of its own, and the menu has the same", async () => {
-  const drawings = within(screen.getByRole("toolbar", { name: "View" }))
-    .getAllByRole("button")
-    .filter((button) => !button.ariaHasPopup)
-    .map((button) => [button.ariaLabel, button.querySelector("svg")?.innerHTML] as const);
+test("what is in the View menu over the view has the same drawing in the one at the top", async () => {
+  await user.click(screen.getByRole("button", { name: "View" }));
+  const menu = within(await screen.findByRole("dialog", { name: "View" }));
+  const drawings = [...menu.getAllByRole("checkbox"), ...menu.getAllByRole("button")].map(
+    (line) => [line.ariaLabel, line.querySelector("svg")?.innerHTML] as const,
+  );
   expect(drawings.length).toBeGreaterThan(5);
-  expect(new Set(drawings.map(([, drawing]) => drawing)).size).toBe(drawings.length);
+  await user.keyboard("{Escape}");
 
   act(() => screen.getByRole("menuitem", { name: "View" }).focus());
   await user.keyboard("{Enter}");
   await screen.findByRole("menuitem", { name: /^Zoom to fit/ });
   const lines = screen.getAllByRole("menuitem");
-  for (const [name, drawing] of drawings) {
-    const line = lines.find((each) => each.querySelector("span")?.textContent === name);
-    expect(line?.querySelector("svg")?.innerHTML).toBe(drawing);
-  }
+  const drawingOf = (name: string | null) =>
+    lines.find((each) => each.querySelector("span")?.textContent === name)?.querySelector("svg")
+      ?.innerHTML;
+  for (const [name, drawing] of drawings) expect(drawingOf(name)).toBe(drawing);
+
+  // The ways to draw the parts can be told from each other.
+  const ways = ["Transparency", "Edges", "Wireframe", "Simple shading", "Realistic shading"];
+  const theirs = ways.map(drawingOf);
+  expect(theirs).not.toContain(undefined);
+  expect(new Set(theirs).size).toBe(ways.length);
 });
 
 test.each(["Dimension", "Pen"])(
