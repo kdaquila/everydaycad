@@ -21,13 +21,12 @@ export const COVERED = 1.3;
  */
 const REACH = 3;
 
-const forget = (renderer: WebGLRenderer) => {
-  // What is see-through leaves it locked.
-  renderer.state.buffers.depth.setMask(true);
-  renderer.clearDepth();
-};
+const forget = (renderer: WebGLRenderer) => renderer.clearDepth();
 
-function Cover({ solid }: { solid: Solid }) {
+/** A solid, or some of its faces. */
+export type Covering = Pick<Solid, "id" | "positions" | "triangles">;
+
+function Cover({ solid }: { solid: Covering }) {
   const ratio = useThree(({ viewport }) => viewport.dpr);
   const faces = useMemo(
     () =>
@@ -54,7 +53,7 @@ function Cover({ solid }: { solid: Solid }) {
 }
 
 /** What can be in front of lines with `isCovered`. It doesn't show by itself. */
-export function Covers({ solids }: { solids: Solid[] }) {
+export function Covers({ solids }: { solids: Covering[] }) {
   return (
     <>
       <mesh frustumCulled={false} renderOrder={FORGET} onBeforeRender={forget}>

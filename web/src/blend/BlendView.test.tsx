@@ -4,7 +4,7 @@ import { BufferGeometry, Mesh, MeshBasicMaterial, type Scene } from "three";
 import { Line2 } from "three/addons/lines/Line2.js";
 import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 
-import type { EcadFile, Fillet } from "@/format";
+import type { EcadFile, Fillet, Step } from "@/format";
 import { usePreview } from "@/model/preview";
 import { hover } from "@/model/selection";
 import { solidForTest } from "@/model/solidForTest";
@@ -36,7 +36,7 @@ const rim: Fillet = {
   part: "plate",
   groups: [{ edges: [TOP, BOTTOM], radius: 1 }],
 };
-const fileWith = (...steps: Fillet[]): EcadFile => ({
+const fileWith = (...steps: Step[]): EcadFile => ({
   version: 2,
   variables: [],
   documents: [{ id: "d", name: "D", parts: [{ id: "plate", name: "Plate" }], steps, joints: [] }],
@@ -74,6 +74,15 @@ const covers = () => {
     const points =
       each instanceof Mesh && !(each instanceof Line2) && each.geometry.getAttribute("position");
     if (points) found.push(points.array);
+  });
+  return found;
+};
+/** The same, as the numbers of the points of each triangle. */
+const triangles = () => {
+  const found: number[][] = [];
+  scene.traverse((each) => {
+    const index = each instanceof Mesh && !(each instanceof Line2) && each.geometry.index;
+    if (index) found.push([...index.array]);
   });
   return found;
 };
@@ -124,6 +133,28 @@ test("picked edges hide behind the part as it was before a step that is there al
   // What the view has by now would hide the line of an inner corner.
   expect(covers()).toEqual([before.positions]);
   expect(covers()[0]).toBe(before.positions);
+});
+
+test("what a later step adds to the part is in front of them too", async () => {
+  const boss: Step = {
+    id: "boss",
+    name: "Boss",
+    kind: "extrude",
+    part: "plate",
+    operation: "add",
+    sketch: "outline",
+    extent: { kind: "distance", distance: 10 },
+  };
+  after.faces = before.faces.map((face, at) =>
+    at === 1 ? { ...face, names: ["boss/top"] } : face,
+  );
+  await open(fileWith(rim, boss));
+  await act(async () => editBlend("rim"));
+  await settle();
+  await settle();
+  after.faces = before.faces;
+  expect(covers()).toHaveLength(2);
+  expect(triangles()).toEqual([[...before.triangles], [4, 5, 6, 4, 6, 7]]);
 });
 
 test("the same for a new step", async () => {
