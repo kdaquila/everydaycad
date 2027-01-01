@@ -19,9 +19,11 @@ export function placeIn(
   start: { x: number; y: number },
 ) {
   const right = view.right - GAP - WIDTH;
+  const beside = Math.min(right, ...clear.map(({ left }) => left - GAP - WIDTH));
   const places = [
     start,
-    { x: Math.min(right, ...clear.map(({ left }) => left - GAP - WIDTH)), y: start.y },
+    { x: beside, y: start.y },
+    { x: beside, y: view.top + GAP }, // In a low view there is more room higher up.
     { x: right, y: Math.max(view.top, ...clear.map(({ bottom }) => bottom)) + GAP },
   ];
   return places.find(({ x, y }) => {

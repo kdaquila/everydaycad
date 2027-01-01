@@ -21,3 +21,11 @@ test("it never covers the view cube, nor leaves the view", () => {
   });
   expect(placeIn({ ...narrow, bottom: 300 }, [cube], 140, { x: 800, y: 188 })).toBeUndefined();
 });
+
+test("in a low view it is higher up, beside the view cube", () => {
+  const low = { ...view, bottom: 320 };
+  expect(placeIn(low, [cube], 140, { x: 760, y: 188 })).toEqual({
+    x: cube.left - 10 - WIDTH,
+    y: view.top + 10,
+  });
+});

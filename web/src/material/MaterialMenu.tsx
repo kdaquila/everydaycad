@@ -16,22 +16,23 @@ import {
   shadeMaterial,
 } from "@/state/materials";
 
-import { askToDelete } from "./MaterialField";
 import { startNaming } from "./state";
 
 /** What a row has no room for in a narrow panel, as text. */
 function Facts({ file, material }: { file: EcadFile; material: Material }) {
-  const { color } = lookOf(file, material);
+  const { color, shaded } = lookOf(file, material);
+  const colors = color === shaded ? [color] : [shaded, color];
   return (
     <span className="flex items-center gap-2">
       {familyOf(material)}
-      {!ownMaterial(file, material) && (
+      {colors.map((each) => (
         <span
-          title={color}
+          key={each}
+          title={each}
           className="h-3 w-6 rounded-sm border border-border"
-          style={{ background: color }}
+          style={{ background: each }}
         />
-      )}
+      ))}
     </span>
   );
 }
@@ -45,6 +46,7 @@ export function MaterialMenu({
   parts,
   x,
   y,
+  onDelete,
   onClose,
 }: {
   file: EcadFile;
@@ -56,6 +58,7 @@ export function MaterialMenu({
   parts: Part[];
   x: number;
   y: number;
+  onDelete: () => void;
   onClose: () => void;
 }) {
   const own = ownMaterial(file, material);
@@ -115,12 +118,7 @@ export function MaterialMenu({
               />
             )}
             <DropdownMenuSeparator />
-            <MenuAction
-              icon="delete"
-              name="Delete"
-              shortcut="Del"
-              onClick={() => askToDelete(material)}
-            />
+            <MenuAction icon="delete" name="Delete" shortcut="Del" onClick={onDelete} />
           </>
         ) : (
           <MenuAction

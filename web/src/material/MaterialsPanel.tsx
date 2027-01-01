@@ -263,7 +263,7 @@ function Table({ file, document }: { file: EcadFile; document: EcadDocument }) {
           top.current = currentTarget.scrollTop;
         }}
         // As much as the heads are high, so that no row is scrolled to under them.
-        className="min-h-0 flex-1 scroll-pt-7 overflow-x-hidden overflow-y-auto px-2.5 pb-2"
+        className="min-h-0 flex-1 scroll-pt-7.5 overflow-x-hidden overflow-y-auto px-2.5 pb-2"
       >
         <table
           // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-to-interactive-role -- A table that the arrow keys go through is a grid.
@@ -326,6 +326,7 @@ function Table({ file, document }: { file: EcadFile; document: EcadDocument }) {
           key={`${menu.material} ${menu.x} ${menu.y}`}
           {...{ file, parts }}
           {...menu}
+          onDelete={() => remove(menu.material)}
           onClose={() => setMenu(undefined)}
         />
       )}
