@@ -263,7 +263,7 @@ input[type=range]{width:100%;accent-color:var(--act);padding:0;height:22px}
 .slim #lookb{left:8px;transform:none}
 #shot{position:absolute;top:48px;right:8px;z-index:2;display:flex;align-items:center;gap:12px;padding:4px 4px 4px 10px;border-radius:6px;background:#1f2123}#shot[hidden]{display:none}
 #shot label{display:flex;align-items:center;gap:8px}#shot button{height:32px;min-width:32px;color:var(--dim)}#shot .go{padding:0 10px;border-radius:5px;background:var(--act);color:#fff}
-#shot:not([hidden])~#nav{top:96px}
+#shot:not([hidden])~#nav{margin-top:48px}
 #p-cams{display:flex;flex-wrap:wrap;gap:4px 16px;padding:4px 6px 12px}#p-cams>div:first-child{flex:1 1 240px}
 #p-cams p{padding:4px 8px;color:var(--dim)}#p-cams .row{padding-left:8px}#p-cams .save{color:#8fc0ff;padding:6px 8px}
 #p-cams .set{width:300px;display:grid;gap:6px;align-content:start;padding:0 8px}#p-cams .set label{display:flex;align-items:center;gap:8px}#p-cams .set select{margin-left:auto;width:190px}

@@ -94,11 +94,12 @@ export function onKeyDown(event: KeyboardEvent) {
   const isOnButton = !isOnRow && Boolean(target?.closest("button"));
 
   if (key === "Escape" && !isInPopup) {
+    // In a field where something is typed, and in an open list, Esc is about that.
+    const isForField = Boolean(target?.closest(`${TYPED}, ${OPEN_LIST}`));
     // One thing at a time: a tool panel first, then the selection, and then the camera.
-    if (!stopRender() && !closeSettings() && !escapePanel()) {
+    if (!stopRender() && !(!isForField && closeSettings()) && !escapePanel()) {
       if (useSelection.getState().selected.length) select(null);
-      // In a field where something is typed, and in an open list, Esc is about that.
-      else if (!target?.closest(`${TYPED}, ${OPEN_LIST}`)) leave();
+      else if (!isForField) leave();
     }
   }
   // Moving parts leaves the list free to be used.

@@ -204,6 +204,17 @@ test.for(CLOSING)("%s closes the settings before Start", async ([, close]) => {
   expect(startTracing).not.toHaveBeenCalled();
 });
 
+test("Esc in a field is about that field, and the settings stay", async () => {
+  await open();
+  await take();
+  const field = document.body.appendChild(document.createElement("input"));
+  fireEvent.keyDown(field, { key: "Escape" });
+  field.remove();
+  expect(isSettingUp()).toBe(true);
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  expect(isSettingUp()).toBe(false);
+});
+
 test("Start waits while the picture would be empty, also with Enter", async () => {
   await open();
   await take();
