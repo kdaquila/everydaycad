@@ -37,7 +37,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 
 ## Panels and layouts
 
-- The window has four places for panels: `left`, `right`, `under` (below `right`, in the same column) and `bottom`. A side is a `SidePanel` with one panel, and its name is the menu for another one. The bottom is `BottomPanel`, with a tab for each of its panels. All of them go in a `PanelGroup`.
+- The window has four places for panels: `left`, `right`, `under` (below `right`, in the same column) and `bottom`. `under` is only there if it has a panel, and at first it has none (`addUnder` and `removeUnder`). A side is a `SidePanel` with one panel, and its name is the menu for another one. The bottom is `BottomPanel`, with a tab for each of its panels. All of them go in a `PanelGroup`.
 - `useWindow` says which panel is where: `shows` for the sides, `tabs` for the bottom, and `front` for the tab in front. Every panel is in exactly one place, and `choosePanel` swaps two of them. Sizes and folding belong to the place, not to the panel.
 - To show a panel, call `showPanel(name)`. It finds the panel, unfolds its place and brings its tab to the front. `isShown(name)` says whether it can be seen. Never count on a panel being in a certain place.
 - To add a panel, put its name in `PANELS` and in `tabs` in `state/window.ts`, and its title, icon and content in `window/panels.tsx`. In a layout that was saved before it existed, it is a tab in the place that it usually has among the others.
@@ -227,8 +227,15 @@ They are in `web/src/pieces/`. Use these before writing anything new.
   - A group is selected as a `Picked` with the kind `rigid_group`. `Parts.tsx` lights up all of its parts.
   - Making a group, and **Ground**, first write down where the joints have the parts, as both go by that. So they wait until the parts are built.
   - Ground changes the selected parts at once, and has no panel. The mark for what stays is in the list, once something in the document can move.
-- The Material panel is in `web/src/material/`. What is still being picked or dragged is in `trying.ts` and only the view shows it, on every part that has the material. The file gets it once, at the end. A built-in material only shows its picture and name. One of your own has a name, a finish and two colors, named after the ways to show parts.
-  - `MaterialField.tsx` is the field that shows the material, and `MaterialPicker.tsx` what it opens: a search, the file's own materials, **Custom material**, and then the built-in ones by group. The finish of a custom material is picked in the same way, from only those that are built in.
+- Materials are in `web/src/material/`. What is still being picked or dragged is in `trying.ts` and only the view shows it, on every part that has the material. The file gets it once, at the end. One of your own has a name, a base and two colors, named after the ways to show parts.
+  - **The table** is `MaterialsPanel.tsx`, with a `MaterialRow` for each material. `sorting.ts` has the order. It is only worked out on a click on a head and when the table is drawn first, which is each time the tab is opened, so no row moves while someone works. What is made meanwhile goes on top.
+  - The row under the mouse, the one with the keyboard and the one that was clicked have the button that applies them. Its place stays free in the others. Tab stops at one row, and the arrow keys go to the others. Enter applies, F2 renames and Del deletes.
+  - In a narrow panel the base and the colors have no width, and are in the menu of the row. That menu presses the very same controls, so they can't be `hidden`.
+  - Only rows that change are drawn again, so what a row gets from the table has to stay the same.
+  - **The small panel in the view** is `PartsPanel.tsx`. It is there while something of a part is selected and no tool, sketch or snapshot is open. `placing.ts` puts it where the panel of a tool starts, or else where it covers nothing that has `KEEP_CLEAR`, such as the view cube. Without room it isn't there.
+  - `chosen.ts` says which parts are meant by what is selected. Ask it, as a face stands for its part, and a joint for none.
+  - `pickMaterial(x, y)` opens the picker anywhere in the window, for the selected parts. The menus of a part and of things in the view (`list/ThingMenu.tsx`) use that.
+  - `MaterialField.tsx` is the field that shows the material, and `MaterialPicker.tsx` what it opens: a search, the file's own materials, **Custom material**, and then the built-in ones by group. The base of a custom material is picked in the same way, from only those that are built in.
   - The search has the keyboard at once, and Enter picks the first one it found. The arrow keys go through the balls, also from one group to the next. A letter goes back to the search, and Esc closes the picker without a change. `finding.ts` says what a search finds: every word has to be the start of one in the name, the group or the `words` in `looks.json`.
   - The balls are drawn once, a few at a time, and kept (`view/swatches.ts`), so that the picker opens at once.
   - While a color is picked, `wear` in `view/realMaterial.ts` changes the surface that is there. A new one for each move would be slow.

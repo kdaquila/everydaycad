@@ -244,6 +244,7 @@ function Table({ file, document }: { file: EcadFile; document: EcadDocument }) {
         className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-2.5 pb-2"
       >
         <table
+          // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-to-interactive-role -- A table that the arrow keys go through is a grid.
           role="grid"
           aria-label="Materials"
           className="w-full table-fixed border-collapse text-left @max-sm:block"
