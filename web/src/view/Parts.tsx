@@ -1,5 +1,5 @@
 import { useThree } from "@react-three/fiber";
-import { memo, useEffect, useLayoutEffect, useMemo } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import {
   BufferAttribute,
   BufferGeometry,
@@ -7,6 +7,7 @@ import {
   Color,
   DoubleSide,
   GreaterDepth,
+  type Mesh,
   MeshBasicMaterial,
   MeshLambertMaterial,
   MeshPhysicalMaterial,
@@ -33,6 +34,7 @@ import { useBox } from "./box";
 import { edgePieces } from "./edgePieces";
 import { BEHIND, Edges, ON_LINES } from "./Edges";
 import type { Look } from "@/state/materials";
+import { Grooves, useGrooved } from "./Grooves";
 
 import { isDark } from "./looks";
 import { Outline } from "./Outline";
@@ -72,6 +74,11 @@ const CUT_DOOMED = 6;
 /** What is threaded, in Realistic: as it is, and under the mouse. */
 const THREAD = 7;
 const THREAD_HOVERED = 8;
+/** The same, with real grooves. */
+const GROOVES = 9;
+const GROOVES_HOVERED = 10;
+/** The grooves are drawn there instead. */
+const LEFT_OUT = -1;
 
 const seenThrough = (isXray: boolean) => ({
   transparent: isXray,
@@ -87,21 +94,21 @@ function paint(
   shading: View["shading"],
   isBoxed = false,
 ) {
-  const [plain, lighter, , , cut, , , thread, lighterThread] = materials;
+  const [plain, lighter, , , cut, , , ...threaded] = materials;
+  const [, lighterThread, , lighterGrooves] = threaded;
   const isReal = shading === "realistic";
   const read = isReal ? linear : (text: string) => new Color(text);
   const color = read(isReal ? look.color : look.shaded);
-  for (const each of [plain, lighter, cut, thread, lighterThread]) {
+  for (const each of [plain, lighter, cut, ...threaded]) {
     each?.color.copy(color);
     // X-ray makes everything see-through that isn't yet.
-    if (each instanceof MeshPhysicalMaterial) {
-      const isThread = each === thread || each === lighterThread;
-      wear(each, isThread ? onThread(look) : look, seenThrough(isXray));
-    }
+    if (each instanceof MeshPhysicalMaterial)
+      wear(each, threaded.includes(each) ? onThread(look) : look, seenThrough(isXray));
   }
   // Only a little lighter would be hard to see through a box that is drawn over it.
   const [lit, much] = isBoxed ? ["hovered", 0.85] : ["light", 0.35];
-  for (const each of [lighter, lighterThread]) each?.color.lerp(read(themeColor(lit)), much);
+  for (const each of [lighter, lighterThread, lighterGrooves])
+    each?.color.lerp(read(themeColor(lit)), much);
 }
 
 /** What a section view cut through. There is no surface in a wireframe, so only its outline shows. */
@@ -119,7 +126,7 @@ function makeMaterials(
   isXray: boolean,
   shading: View["shading"],
   wires: number,
-  thread?: ThreadPictures,
+  thread?: Partial<ThreadPictures>,
 ) {
   const isWireframe = shading === "wireframe";
   const options = {
@@ -134,8 +141,10 @@ function makeMaterials(
     const surface = {
       ...options,
       ...(thread && {
-        normalMap: thread.normal,
-        clearcoatNormalMap: thread.normal,
+        ...(thread.normal && {
+          normalMap: thread.normal,
+          clearcoatNormalMap: thread.normal,
+        }),
         map: thread.shade,
         // Or lacquer and black plastic would shine in the root too.
         clearcoatMap: thread.shade,
@@ -195,6 +204,8 @@ const makeAllMaterials = (
   ...makeMaterials(isXray, shading, wires),
   ...makeCutMaterials(isXray, shading, index % 2 === 1),
   ...(thread ? makeMaterials(isXray, shading, wires, thread).slice(0, 2) : []),
+  // The grooves lean by themselves.
+  ...(thread ? makeMaterials(isXray, shading, wires, { shade: thread.shade }).slice(0, 2) : []),
 ];
 
 /** Mostly its own glow, so that it is the same color in every light. */
@@ -250,12 +261,16 @@ function applyStates(
   solid: Solid,
   states: number[],
   showsThreads: boolean,
+  /** The faces that have real grooves. */
+  grooved: ReadonlySet<number>,
 ) {
   const pieces = solid.faces.flatMap((face, index) => {
     const state = states[index]!;
     const end = face.start + face.triangles;
-    if (!showsThreads || (state !== PLAIN && state !== HOVERED)) return [{ end, state }];
-    const thread = state === PLAIN ? THREAD : THREAD_HOVERED;
+    const hasGrooves = grooved.has(index);
+    const isLit = state !== PLAIN && state !== HOVERED;
+    if (!hasGrooves && (!showsThreads || isLit)) return [{ end, state }];
+    const thread = hasGrooves ? LEFT_OUT : state === PLAIN ? THREAD : THREAD_HOVERED;
     const from = threadStart(solid, face);
     return [...(from > face.start ? [{ end: from, state }] : []), { end, state: thread }].slice(
       0,
@@ -266,7 +281,7 @@ function applyStates(
   let start = 0;
   pieces.forEach(({ end, state }, index) => {
     if (state === pieces[index + 1]?.state) return;
-    geometry.addGroup(start * 3, (end - start) * 3, state);
+    if (state !== LEFT_OUT) geometry.addGroup(start * 3, (end - start) * 3, state);
     start = end;
   });
 }
@@ -377,40 +392,38 @@ const Body = memo(function Body(part: BodyProps) {
   useEffect(() => () => materials.forEach((each) => each.dispose()), [materials]);
   useEffect(() => () => behind.forEach((each) => each.dispose()), [behind]);
 
-  useLayoutEffect(() => {
+  const body = useRef<Mesh>(null);
+  const grooved = useGrooved(solid, thread !== undefined, body);
+  const states = useMemo(() => {
     const things = isOutlined ? selected.filter((thing) => !isAllOf(thing, drawn)) : selected;
     const isGoing = drawn.faces.every((face) => isDoomed(face, doomed));
     const cut = isGoing ? CUT_DOOMED : isWhole && !isOutlined ? CUT_SELECTED : CUT;
-    const states = solid.faces.map((face) => {
+    return solid.faces.map((face) => {
       const state = stateOf(face, solid.id, things, hovered, isBoxed, doomed, !isReal, step);
       return state === CUT ? cut : state;
     });
-    applyStates(faces, solid, states, thread !== undefined);
+  }, [solid, drawn, selected, hovered, isBoxed, isWhole, isOutlined, isReal, doomed, step]);
+  useLayoutEffect(() => {
+    const without = new Set(grooved.map(({ face }) => face));
+    applyStates(faces, solid, states, thread !== undefined, without);
     invalidate();
-  }, [
-    solid,
-    drawn,
-    faces,
-    selected,
-    hovered,
-    isBoxed,
-    isWhole,
-    isOutlined,
-    isReal,
-    doomed,
-    step,
-    thread,
-    invalidate,
-  ]);
+  }, [faces, solid, states, thread, grooved, invalidate]);
+  const grooveMaterial = (face: number) => {
+    const state = states[face]!;
+    return materials[state === PLAIN ? GROOVES : state === HOVERED ? GROOVES_HOVERED : state];
+  };
+  const castShadow = isReal && look.opacity === 1;
 
   return (
     <>
       <mesh
+        ref={body}
         geometry={faces}
         material={materials}
-        castShadow={isReal && look.opacity === 1}
+        castShadow={castShadow}
         receiveShadow={isReal}
       />
+      <Grooves threads={grooved} materialOf={grooveMaterial} castShadow={castShadow} />
       {isOutlined ? (
         <Outline edges={edges} />
       ) : (

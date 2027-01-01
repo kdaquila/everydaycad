@@ -8,6 +8,7 @@ import {
   FloatType,
   LinearFilter,
   LinearSRGBColorSpace,
+  Matrix4,
   Mesh,
   MeshPhysicalMaterial,
   OrthographicCamera,
@@ -28,6 +29,7 @@ import { axes, type Pose } from "@/view/orbit";
 import { layersOf, linear } from "@/view/realMaterial";
 import type { measure } from "@/view/RealLights";
 import { loadThread, onThread, type ThreadPictures } from "@/view/threadPictures";
+import { closeFaces, groovesOf, type RoundThread, threadsOn } from "@/view/threadGrooves";
 
 import { clearFor, lightFor, pictureOfRoom } from "./room";
 
@@ -51,8 +53,8 @@ export interface Subject {
  */
 function surfaceOf(
   look: Look,
-  /** For what has one. */
-  thread?: ThreadPictures,
+  /** For what has one. Real grooves lean by themselves, so they have no `normal`. */
+  thread?: Partial<ThreadPictures>,
 ) {
   const { color, metalness, opacity } = look;
   return new MeshPhysicalMaterial({
@@ -78,17 +80,26 @@ const shapeOf = ({ positions, normals, triangles }: Solid) =>
     // A copy, as the tracer sorts the triangles, and the 3D view goes by their order.
     .setIndex(new BufferAttribute(triangles.slice(), 1));
 
-/** What of a part is threaded, and the rest of it. They share all but their triangles. */
-function shapesOf(solid: Solid): { smooth?: BufferGeometry; threaded?: BufferGeometry } {
+/**
+ * What of a part has the flat pattern of a thread, and the rest of it. They share all but their triangles. The threads
+ * on the faces that are `grooved` are in neither.
+ */
+function shapesOf(
+  solid: Solid,
+  grooved: ReadonlySet<string>,
+): { smooth?: BufferGeometry; threaded?: BufferGeometry } {
   const shape = shapeOf(solid);
   const { turns, normals, positions, triangles } = solid;
   if (!turns) return { smooth: shape };
   const rows: Record<"smooth" | "threaded", number[]> = { smooth: [], threaded: [] };
   for (const face of solid.faces) {
     const from = threadStart(solid, face);
-    for (let at = face.start * 3; at < (face.start + face.triangles) * 3; at++)
+    const end = grooved.has(face.name) ? from : face.start + face.triangles;
+    for (let at = face.start * 3; at < end * 3; at++)
       rows[at < from * 3 ? "smooth" : "threaded"].push(triangles[at]!);
   }
+  const smooth = rows.smooth.length ? { smooth: shape.setIndex(rows.smooth) } : {};
+  if (!rows.threaded.length) return smooth;
   const threaded = new BufferGeometry()
     .setAttribute("position", shape.getAttribute("position"))
     .setAttribute("normal", shape.getAttribute("normal"))
@@ -98,7 +109,7 @@ function shapesOf(solid: Solid): { smooth?: BufferGeometry; threaded?: BufferGeo
       new BufferAttribute(tangentsOf(positions, normals, turns, rows.threaded), 4),
     )
     .setIndex(rows.threaded);
-  return { ...(rows.smooth.length && { smooth: shape.setIndex(rows.smooth) }), threaded };
+  return { ...smooth, threaded };
 }
 
 /** Which way the turns go up at each point, along the surface. The tracer can't work that out itself. */
@@ -210,12 +221,28 @@ export function makeScene(subject: Subject, thread?: ThreadPictures) {
   const behind = lightFor(linear(background));
   scene.background = behind;
 
+  // Copies as well, for the same reason as in `shapeOf`. Threads that are the same share one.
+  const copies = new Map<BufferGeometry, BufferGeometry>();
+  const ownGrooves = (each: RoundThread) => {
+    const grooves = groovesOf(each);
+    const copy = copies.get(grooves) ?? grooves.clone();
+    copies.set(grooves, copy);
+    return copy;
+  };
   for (const { solid, look } of parts) {
     if (!solid.triangles.length) continue;
-    const { smooth, threaded } = shapesOf(solid);
+    const grooved = closeFaces(solid, new Matrix4(), camera, subject.height);
+    const { smooth, threaded } = shapesOf(solid, grooved);
     const seen = look.opacity < 1 ? seenThrough(look, onGround, behind) : look;
     if (smooth) scene.add(new Mesh(smooth, surfaceOf(seen)));
     if (threaded) scene.add(new Mesh(threaded, surfaceOf(seen, thread)));
+    const threads = threadsOn(solid, grooved);
+    const surface = threads.length ? surfaceOf(seen, { shade: thread?.shade }) : undefined;
+    for (const each of threads) {
+      const mesh = new Mesh(ownGrooves(each), surface);
+      mesh.applyMatrix4(each.matrix);
+      scene.add(mesh);
+    }
   }
 
   // The tracer can't draw only a shadow. So the ground is real, in the color that comes out as the
