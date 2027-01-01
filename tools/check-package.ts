@@ -326,23 +326,24 @@ async function check() {
   assert.match(await history(at), /Saved from the package/);
   done("saved a file, and its history has it");
 
-  // A script of someone's own, in their folder, with a module beside it.
+  // Three that have nothing to do with each other, side by side. First a script of someone's own, in
+  // their folder, with a module beside it.
   writeFileSync(path.join(files, "sizes.py"), "WIDTH = 30\n");
   writeFileSync(path.join(files, "my part.py"), SCRIPT);
   const ran = start(npx[0], [...npx[1].slice(0, -1), "python", "my part.py", "--deep", "5"]);
-  assert.equal(await ended(ran), 3, ran.output());
-  assert.match(ran.output(), /\(30\.0, 20\.0, 5\.0\)/);
-  assert(existsSync(path.join(files, "my part.ecad.json")));
   const guide = start(process.execPath, [launcher, "python", "-m", "everydaycad"]);
-  assert.equal(await ended(guide), 0, guide.output());
-  assert.match(guide.output(), /a guide for AI agents/);
-  done("ran a script with the installed copy, and printed the guide for agents");
-
   // The way that people do it in a clone, where npm starts it in the repo.
   const inClone = path.join(files, "in a clone.py");
   writeFileSync(inClone, "import sys\nimport everydaycad\nprint(sys.argv[1:])\nsys.exit(3)\n");
   const [node, asked] = npm("npm", ["--prefix", repo, "run", "python", "--"]);
   const fromClone = start(node, [...asked, inClone, "--size", "5"]);
+
+  assert.equal(await ended(ran), 3, ran.output());
+  assert.match(ran.output(), /\(30\.0, 20\.0, 5\.0\)/);
+  assert(existsSync(path.join(files, "my part.ecad.json")));
+  assert.equal(await ended(guide), 0, guide.output());
+  assert.match(guide.output(), /a guide for AI agents/);
+  done("ran a script with the installed copy, and printed the guide for agents");
   assert.equal(await ended(fromClone), 3, fromClone.output());
   assert.match(fromClone.output(), /\['--size', '5'\]/);
   done("ran a script with `npm run python`");
