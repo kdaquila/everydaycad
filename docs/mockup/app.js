@@ -998,7 +998,7 @@ function drawModel() {
   const partRows = (p, deep = 0) => {
     const fs = d.feats.filter(f => homeOf(f) === p.id), own = p.id !== 'mates' && !up.has(p.id), inside = f => d.parts.filter(q => up.get(q.id) === f);
     // If one of these steps can fold, all of them leave room for its arrow, so that the icons are in one column.
-    const arrow = f => !fs.some(o => inside(o).length) ? '' : inside(f).length ? `<span class="tw ${f.shut ? 'shut' : ''}" data-shutf="${f.id}"></span>` : '<span class="tw none"></span>';
+    const arrow = f => !fs.some(o => inside(o).length) ? '' : inside(f).length ? `<span class="tw ${f.shut ? 'shut' : ''}" data-shutf="${f.id}"></span>` : '<span class="tw gap"></span>';
     return `<div class="part ${p.shut ? 'shut' : ''} ${seen.has(p.id) ? 'sel' : ''} ${gone.has(p.id) ? 'off' : ''}" ${into(deep && 4 + deep * 32)} data-p="${p.id}"><span class="tw"></span>${esc(p.name)}${p.id === d.open && d.parts.length > 1 ? '<span class="open">open</span>' : ''}${own ? `<button data-eye="${p.id}">${p.hidden ? 'Show' : 'Hide'}</button>` : ''}</div>` + (p.shut ? '' : fs.map(f => row(f, '', deep && 24 + deep * 30, arrow(f)) + (f.shut ? [] : inside(f)).map(q => partRows(q, deep + 1)).join('')).join('') || '<p class="none">No steps yet</p>');
   };
   P.model.el.innerHTML = `<button id="docbtn" style="width:calc(100% - 16px)" aria-label="Current document: ${esc(d.name)}. Switch document">${ic('file')}<span>${esc(d.name)}</span></button>` + top + groups.filter(p => !up.has(p.id)).map(p => partRows(p)).join('');

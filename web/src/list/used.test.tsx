@@ -220,6 +220,15 @@ test("a combine folds away what it used up, by its button and with the keys", ()
   expect(row("Peg")).toBeNull();
 });
 
+test("the keyboard stays on a combine while it folds and unfolds", () => {
+  fireEvent.click(row("Outer")!);
+  row("Outer")!.focus();
+  press("ArrowLeft");
+  expect(document.activeElement).toBe(row("Outer"));
+  press("ArrowRight");
+  expect(document.activeElement).toBe(row("Outer"));
+});
+
 test("a combine that has nothing inside can't be folded", () => {
   act(() => openForTest(fileWith(swap(combine("Outer", "base", ["peg"], { keep: true })))));
   expect(screen.queryByRole("button", { name: "Fold Outer" })).toBeNull();

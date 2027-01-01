@@ -847,10 +847,12 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
         {...stateOf(key)}
       />
     );
-    return inside && !isFolded ? (
+    // The same around a folded one, as the row would be made anew otherwise, and lose the keyboard.
+    return inside ? (
       <Fragment key={step.id}>
         {row}
-        {inside.map((section) => partRows(section, depth + 1, haveFoldRoom(inside), step))}
+        {!isFolded &&
+          inside.map((section) => partRows(section, depth + 1, haveFoldRoom(inside), step))}
       </Fragment>
     ) : (
       row
