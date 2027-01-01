@@ -3,6 +3,7 @@ import { type KeyboardEvent, useRef } from "react";
 import { type CommandId, commandOf, runCommand } from "@/commands/commands";
 import { Button } from "@/components/ui/button";
 import { Choices } from "@/pieces/Choices";
+import { Icon } from "@/pieces/Icon";
 import { SelectField } from "@/pieces/fields";
 import { Tip } from "@/pieces/Tip";
 import { useRender } from "@/render/state";
@@ -209,6 +210,7 @@ function Snapshot({ onTaken }: { onTaken: () => void }) {
         if (!whyNot) onTaken();
       }}
     >
+      <Icon name={command.icon} />
       {command.name}
     </Button>
   );

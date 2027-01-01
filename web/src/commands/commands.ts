@@ -3,7 +3,7 @@ import { useCameras } from "@/cameras/state";
 import { startDeleting, whyNotDelete } from "@/deleting/mode";
 import { startCombine, whyNotCombine } from "@/combining/mode";
 import { isCombining } from "@/combining/state";
-import { openRender, whyNotRender } from "@/render/mode";
+import { setUpRender, whyNotRender } from "@/render/mode";
 import { showWholePicture, zoomPicture } from "@/render/zoom";
 import { isRendering, useRender, whyNotWhileRendering } from "@/render/state";
 import type { IconName } from "@/pieces/Icon";
@@ -1527,13 +1527,13 @@ const list = [
     id: "snapshot",
     name: "Take snapshot",
     menu: "View",
-    icon: "picture",
-    help: "Makes a picture with real light, right here in the view, in Realistic. It takes a moment, and gets better with time.",
+    icon: "snapshot",
+    help: "Makes a picture with real light, right here in the view, in Realistic. First you choose how good it gets, and Start takes it.",
     also: "render picture image png path tracing",
     startsGroup: true,
     isHidden: () => !useRender.getState().canRender,
     whyNot: whyNotRender,
-    run: openRender,
+    run: setUpRender,
   },
   {
     id: "saveCamera",

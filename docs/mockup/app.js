@@ -9,7 +9,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 /* ---------- icons ---------- */
 const box = '<path d="M3 7l7-4 7 4v7l-7 4-7-4zM3 7l7 4 7-4M10 11v7"/>';
 const I = {
-  copy: '<path d="M7 7h9v9H7z"/><path d="M13 7V4H4v9h3"/>', camera: '<path d="M2.5 6.5h3L7 4h6l1.5 2.5h3V16h-15z"/><circle class="f" cx="10" cy="11" r="3"/>', rename: '<path d="M4 16l1-4 8-8 3 3-8 8z"/>',
+  copy: '<path d="M7 7h9v9H7z"/><path d="M13 7V4H4v9h3"/>', camera: '<path d="M2.5 6h10v8.5h-10z"/><path class="f" d="M12.5 9l5-2.5V14l-5-2.5z"/>', snapshot: '<path d="M2.5 6.5h3L7 4h6l1.5 2.5h3V16h-15z"/><circle class="f" cx="10" cy="11" r="3"/>', rename: '<path d="M4 16l1-4 8-8 3 3-8 8z"/>',
   select: '<path d="M5 3l10 7-5 1-2 5z"/>',
   sketch: '<path d="M3 13l5-9 9 3-4 9z"/><path class="f" d="M9 11l5-5 2 2-5 5H9z"/>',
   rect: '<path d="M4 5h12v10H4z"/><circle class="f" cx="4" cy="5" r="1.6"/><circle class="f" cx="16" cy="15" r="1.6"/>',
@@ -1328,9 +1328,14 @@ $('#viewbar').onclick = e => {
 };
 function viewOptions() { // stays open while you change things, and never changes the mode
   const r = $('[data-v=options]').getBoundingClientRect(), show = (n, k) => ({ n, i: k, on: S[k], f: () => toggle(k) });
-  popup(r.right - 256, r.bottom + 6, [{ cap: 'Camera' }, { n: 'Reset view', i: 'home', k: 'H', f: goHome }, { n: 'Zoom to fit', i: 'part', k: 'Home', f: () => zoomTo(false) }, { n: 'Orthographic', i: 'ortho', k: '5', on: S.ortho || autoO, f: flipOrtho }, '-', { cap: 'Section' }, ...[['Section view', 'section'], ['Edit section', 'section'], ['Flip section', 'mirror']].map(([n, i]) => ({ n, i, off: true, tip: 'Not built in this mockup.' })), '-', { cap: 'Show' }, show('Grid', 'grid'), { n: 'Axes', i: 'axes', on: axesOn(), f: () => { flipAxes(); viewOptions(); } }, '-', { cap: 'Shaded with edges' }, { slide: 'Opacity' }, '-', { cap: 'Realistic' }, { pick: 'Light', from: Object.keys(LIGHT), now: S.light.k }], { w: 256, keep: viewOptions });
+  popup(r.right - 256, r.bottom + 6, [{ cap: 'Camera' }, { n: 'Reset view', i: 'home', k: 'H', f: goHome }, { n: 'Zoom to fit', i: 'part', k: 'Home', f: () => zoomTo(false) }, { n: 'Orthographic', i: 'ortho', k: '5', on: S.ortho || autoO, f: flipOrtho }, '-', { cap: 'Section' }, ...[['Section view', 'section'], ['Edit section', 'section'], ['Flip section', 'mirror']].map(([n, i]) => ({ n, i, off: true, tip: 'Not built in this mockup.' })), '-', { cap: 'Show' }, show('Grid', 'grid'), { n: 'Axes', i: 'axes', on: axesOn(), f: () => { flipAxes(); viewOptions(); } }, '-', { cap: 'Shaded with edges' }, { slide: 'Opacity' }, '-', { cap: 'Realistic' }, { pick: 'Light', from: Object.keys(LIGHT), now: S.light.k }, '-', { n: 'Take snapshot', i: 'snapshot', f: openShot }], { w: 256, keep: viewOptions });
   $('#pop .sl input').oninput = e => { S.edgeOp = e.target.value / 100; paint(); };
   $('#pop .sl select').onchange = e => { S.light.k = e.target.value; paint(); };
+}
+function openShot() { // only its settings, as there is no path tracing here
+  closePop(); S.shade = 'preview'; drawView(); paint(); const b = $('#shot'); b.hidden = false;
+  b.innerHTML = '<label>Samples <select>' + [16, 64, 256, 1024].map(n => `<option ${n === 64 ? 'selected' : ''}>${n}</option>`).join('') + '</select></label><label><input type="checkbox" checked> Denoise</label><button class="go">Start</button><button aria-label="Close snapshot" title="Close snapshot (Esc)">✕</button>';
+  const [go, x] = b.querySelectorAll('button'); go.onclick = () => { msg = 'Not built in this mockup.'; hint(); }; x.onclick = () => b.hidden = true; b.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); b.hidden = true; } }; go.focus();
 }
 function drawTop() { $('#fname').innerHTML = `<span>demo / </span>${esc(file().name)}${S.dirty ? '<i title="Unsaved changes" aria-label="Unsaved changes"></i>' : ''}`; }
 function hint() {

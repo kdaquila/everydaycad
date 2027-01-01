@@ -13,15 +13,17 @@ import { useAnswer } from "@/window/useCommandState";
 
 import {
   choose,
-  closeRender,
+  closeSnapshot,
   findOut,
   goOn,
   isBusy,
   isSameAs,
   openRender,
   savePicture,
+  startFromSettings,
   stopRender,
   trace,
+  whyNotRender,
 } from "./mode";
 import { type Render, SAMPLES, useRender } from "./state";
 import { showWholePicture, slidePicture, useZoom, zoomPicture } from "./zoom";
@@ -51,6 +53,8 @@ function saying({ stage, samples, shown }: Render, wanted: number) {
 /** What there is to do with a render. It is in the view, so there is no panel for it. */
 export function RenderBar() {
   const render = useRender((state) => state.render);
+  const isSettingUp = useRender((state) => state.isSettingUp);
+  if (isSettingUp) return <Settings />;
   return (
     render && (
       <>
@@ -58,6 +62,82 @@ export function RenderBar() {
         <ZoomedIn />
       </>
     )
+  );
+}
+
+const BAR = "flex flex-wrap items-center gap-x-3 gap-y-1 rounded-control bg-bar py-1 pr-1 pl-2.5";
+const ACTION = "text-text aria-disabled:text-unavailable";
+
+/** How good the picture gets, which can be chosen before Start and at any time after it. */
+function Quality() {
+  const samples = useRender((state) => state.samples);
+  const denoise = useRender((state) => state.denoise);
+  return (
+    <>
+      <label className="flex items-center gap-2">
+        Samples
+        <select
+          className="h-control rounded-control border border-border bg-input px-1.5 text-text"
+          value={samples}
+          onChange={({ target }) => choose({ samples: Number(target.value) })}
+        >
+          {SAMPLES.map((each) => (
+            <option key={each}>{each}</option>
+          ))}
+        </select>
+      </label>
+      <label className="flex items-center gap-2">
+        <input
+          type="checkbox"
+          className="accent-accent"
+          checked={denoise}
+          onChange={({ target }) => choose({ denoise: target.checked })}
+        />
+        Denoise
+      </label>
+    </>
+  );
+}
+
+const CloseButton = ({ shortcut }: { shortcut?: string }) => (
+  <ToolButton
+    compact
+    icon="close"
+    name="Close snapshot"
+    shortcut={shortcut}
+    onClick={closeSnapshot}
+  />
+);
+
+/** Before the start. The view is free, to set up the picture. */
+function Settings() {
+  const start = useRef<HTMLButtonElement>(null);
+  const whyNot = useAnswer(whyNotRender);
+  useEffect(() => {
+    // The click that opened this still takes the focus from any button, and so does a closing menu.
+    const timer = setTimeout(() => start.current?.focus(), 0);
+    return () => clearTimeout(timer);
+  }, []);
+  // It has the focus, so a card about what it does would cover the view cube.
+  const button = (
+    <Button ref={start} variant="main" onClick={startFromSettings}>
+      Start
+    </Button>
+  );
+  return (
+    <div role="toolbar" aria-label="Snapshot" className={BAR}>
+      <Quality />
+      <div className="flex items-center gap-1">
+        {whyNot ? (
+          <Tip name="Start" whyNot={whyNot} side="bottom">
+            {button}
+          </Tip>
+        ) : (
+          button
+        )}
+        <CloseButton shortcut="Esc" />
+      </div>
+    </div>
   );
 }
 
@@ -81,38 +161,13 @@ function ZoomedIn() {
 
 function Controls({ render }: { render: Render }) {
   const wanted = useRender((state) => state.samples);
-  const denoise = useRender((state) => state.denoise);
   const now = useVisibleParts();
   const isOld = !isSameAs(render.parts, now);
   const isAgain = isOld || render.stage === "failed";
   return (
-    <div
-      role="toolbar"
-      aria-label="Snapshot"
-      className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-control bg-bar py-1 pr-1 pl-2.5"
-    >
+    <div role="toolbar" aria-label="Snapshot" className={BAR}>
       <output className="min-w-36 tabular-nums">{saying(render, wanted)}</output>
-      <label className="flex items-center gap-2">
-        Samples
-        <select
-          className="h-control rounded-control border border-border bg-input px-1.5 text-text"
-          value={wanted}
-          onChange={({ target }) => choose({ samples: Number(target.value) })}
-        >
-          {SAMPLES.map((samples) => (
-            <option key={samples}>{samples}</option>
-          ))}
-        </select>
-      </label>
-      <label className="flex items-center gap-2">
-        <input
-          type="checkbox"
-          className="accent-accent"
-          checked={denoise}
-          onChange={({ target }) => choose({ denoise: target.checked })}
-        />
-        Denoise
-      </label>
+      <Quality />
       <div className="flex items-center">
         {isAgain ? (
           <Tip
@@ -126,22 +181,28 @@ function Controls({ render }: { render: Render }) {
           </Tip>
         ) : render.stage === "stopping" ? undefined : isBusy(render) ? (
           <Tip name="Stop" shortcut="Esc" help="Keeps the best picture so far." side="bottom">
-            <Button onClick={stopRender}>Stop</Button>
+            <Button className={ACTION} onClick={stopRender}>
+              Stop
+            </Button>
           </Tip>
         ) : (
-          (render.shown ?? 0) < wanted && <Button onClick={goOn}>Go on</Button>
+          (render.shown ?? 0) < wanted && (
+            <Button className={ACTION} onClick={goOn}>
+              Go on
+            </Button>
+          )
         )}
         <Tip
           name="Save PNG"
           whyNot={render.shown === undefined ? "There's no picture yet." : undefined}
           side="bottom"
         >
-          <Button className="aria-disabled:text-unavailable" onClick={savePicture}>
+          <Button className={ACTION} onClick={savePicture}>
             <Icon name="save" />
             Save PNG
           </Button>
         </Tip>
-        <ToolButton compact icon="close" name="Close snapshot" onClick={closeRender} />
+        <CloseButton />
       </div>
     </div>
   );
@@ -211,7 +272,7 @@ export function RenderView() {
   // A tool can also be opened from the list. It needs the view.
   const isInWay = useAnswer(() => isPanelOpen());
   useEffect(() => {
-    if (isInWay) closeRender();
+    if (isInWay) closeSnapshot();
   }, [isInWay]);
   if (!render) return null;
   return <Picture render={render} />;

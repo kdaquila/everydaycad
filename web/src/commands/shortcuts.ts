@@ -6,7 +6,7 @@ import { enterPanel, escapePanel, isPanelOpen } from "@/saving/panels";
 import { editSelected, onListKey, takeAtCursor } from "@/list/actions";
 import { select, useSelection } from "@/model/selection";
 import { isMoving } from "@/move/state";
-import { stopRender } from "@/render/mode";
+import { closeSettings, startFromSettings, stopRender } from "@/render/mode";
 import { afterEnter } from "@/pieces/refusal";
 import { useSketch } from "@/sketch/state";
 import { say } from "@/state/window";
@@ -95,7 +95,7 @@ export function onKeyDown(event: KeyboardEvent) {
 
   if (key === "Escape" && !isInPopup) {
     // One thing at a time: a tool panel first, then the selection, and then the camera.
-    if (!stopRender() && !escapePanel()) {
+    if (!stopRender() && !closeSettings() && !escapePanel()) {
       if (useSelection.getState().selected.length) select(null);
       // In a field where something is typed, and in an open list, Esc is about that.
       else if (!target?.closest(`${TYPED}, ${OPEN_LIST}`)) leave();
@@ -108,6 +108,7 @@ export function onKeyDown(event: KeyboardEvent) {
     // Or the row that has the focus would be clicked too.
     if (isBesideTool) event.preventDefault();
     if (isOnRow && takeAtCursor()) event.preventDefault();
+    else if (!isOnRow && startFromSettings()) event.preventDefault();
     else if (!enterPanel() && editSelected()) event.preventDefault();
     afterEnter();
   }

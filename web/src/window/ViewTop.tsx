@@ -25,6 +25,8 @@ function useIsBackShown() {
  */
 export function ViewTop() {
   const isRendering = useRender((state) => state.render !== undefined);
+  const isSettingUp = useRender((state) => state.isSettingUp);
+  const hasBar = isRendering || isSettingUp;
   const hasCamera = useActiveCamera() !== undefined;
   const isBackShown = useIsBackShown();
   return (
@@ -61,7 +63,7 @@ export function ViewTop() {
                 ? "@2xl:col-span-1 @2xl:col-start-2 @2xl:row-start-1 @2xl:has-data-news:mt-0"
                 : "@md:col-span-1 @md:col-start-2 @md:row-start-1 @md:has-data-news:mt-0"),
             // Else beside the view cube. The bar of a snapshot is wider, so that is below it.
-            !isRendering &&
+            !hasBar &&
               (hasCamera
                 ? "@xs:pr-35 @2xl:pl-35"
                 : isBackShown
@@ -74,10 +76,11 @@ export function ViewTop() {
         <div
           className={cn(
             "col-span-full mt-2 flex w-0 min-w-full flex-col items-end gap-2 *:pointer-events-auto",
-            isRendering ? "row-start-3" : "row-start-3 @xs:row-start-2",
+            hasBar ? "row-start-3" : "row-start-3 @xs:row-start-2",
           )}
         >
-          {isRendering ? <RenderBar /> : <ViewCube />}
+          {hasBar && <RenderBar />}
+          {!isRendering && <ViewCube />}
         </div>
       </div>
     </div>

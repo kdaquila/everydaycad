@@ -21,7 +21,7 @@ import { useView } from "@/view/view";
 
 import type { Subject } from "./scene";
 import { openRender } from "./mode";
-import { useRender } from "./state";
+import { SNAPSHOT, useRender } from "./state";
 import type { Listener, Tracing, Wanted } from "./tracer";
 
 /* All but the tracing itself, which needs a graphics chip. */
@@ -49,6 +49,7 @@ beforeEach(() => {
   openForTest(file);
   useServer.setState(({ solids }) => ({ solids: { ...solids!, parts: [solidForTest()] } }));
   useRender.setState(useRender.getInitialState(), true);
+  localStorage.clear();
   useCameras.setState(useCameras.getInitialState(), true);
   useWindow.setState(startingWindow(1366));
   useView.setState({ ...useView.getInitialState(), shading: "realistic" });
@@ -80,6 +81,7 @@ const press = (name: string) =>
 const start = async () => {
   await open();
   await take();
+  await press("Start");
   await vi.waitFor(() => expect(startTracing).toHaveBeenCalled());
   return startTracing.mock.calls[0]![2];
 };
@@ -146,6 +148,89 @@ test("it is in the menu and the search, and says so when it would be empty", asy
   );
 });
 
+const key = (name: string) =>
+  act(async () => onKeyDown(new KeyboardEvent("keydown", { key: name })));
+const isSettingUp = () => useRender.getState().isSettingUp;
+
+test("the settings come first, and the view is free until Start", async () => {
+  useView.setState({ shading: "simple" });
+  await open();
+  await take();
+  expect(useView.getState().shading).toBe("realistic");
+  const startButton = bar().getByRole("button", { name: "Start" });
+  await vi.waitFor(() => expect(document.activeElement).toBe(startButton));
+  expect(bar().queryByRole("button", { name: "Save PNG" })).toBeNull();
+  expect(screen.getByRole("region", { name: "View cube" })).toBeTruthy();
+
+  for (const id of ["top", "zoomToFit", "outdoors", "section", "saveCamera", "extrude"] as const)
+    expect(whyNotRun(commandOf(id))).not.toBe("Close the snapshot first.");
+  act(() => runCommand(commandOf("outdoors")));
+  act(() => runCommand(commandOf("saveCamera")));
+  // That goes to the camera, which changes the edge of its picture.
+  expect(useView.getState().camera).toBeDefined();
+  fireEvent.change(bar().getByLabelText("Samples"), { target: { value: "16" } });
+  fireEvent.click(bar().getByLabelText("Denoise"));
+  expect(isSettingUp()).toBe(true);
+  expect(startTracing).not.toHaveBeenCalled();
+
+  await key("Enter");
+  await vi.waitFor(() => expect(startTracing).toHaveBeenCalledOnce());
+  expect(startTracing.mock.calls[0]!.slice(0, 2)).toMatchObject([
+    { light: "outdoors" },
+    { samples: 16, denoise: false },
+  ]);
+  expect(isSettingUp()).toBe(false);
+  expect(screen.queryByRole("region", { name: "View cube" })).toBeNull();
+  expect(whyNotRun(commandOf("top"))).toBe("Close the snapshot first.");
+});
+
+const CLOSING: [string, () => Promise<unknown>][] = [
+  ["Esc", () => key("Escape")],
+  ["its button", () => press("Close snapshot")],
+  ["a tool", () => act(async () => startDuplicating())],
+  ["a sketch", () => act(async () => runCommand(commandOf("sketch")))],
+  [
+    "another file",
+    () => act(async () => useServer.setState({ name: "other", file: newFile("Other") })),
+  ],
+];
+test.for(CLOSING)("%s closes the settings before Start", async ([, close]) => {
+  await open();
+  await take();
+  expect(isSettingUp()).toBe(true);
+  await close();
+  expect(isSettingUp()).toBe(false);
+  expect(screen.queryByRole("toolbar", { name: "Snapshot" })).toBeNull();
+  expect(startTracing).not.toHaveBeenCalled();
+});
+
+test("Start waits while the picture would be empty, also with Enter", async () => {
+  await open();
+  await take();
+  act(() => useView.setState({ transparency: 1 }));
+  expect(bar().getByRole("button", { name: "Start" }).ariaDisabled).toBe("true");
+  await press("Start");
+  await key("Enter");
+  expect(useWindow.getState().notice).toBe("At 100% transparency there's nothing in a snapshot.");
+  expect(useRender.getState()).toMatchObject({ isSettingUp: true, render: undefined });
+});
+
+/** What the page starts with after a reload. */
+const loaded = async () => {
+  vi.resetModules();
+  const { useRender: again } = await import("./state");
+  return again.getInitialState();
+};
+test("the settings stay as they were chosen last, unless what was kept makes no sense", async () => {
+  await open();
+  await take();
+  fireEvent.change(bar().getByLabelText("Samples"), { target: { value: "256" } });
+  fireEvent.click(bar().getByLabelText("Denoise"));
+  expect(await loaded()).toMatchObject({ samples: 256, denoise: false });
+  localStorage.setItem(SNAPSHOT, '{"samples":7,"denoise":"no"}');
+  expect(await loaded()).toMatchObject({ samples: 64, denoise: true });
+});
+
 test("the 3D view shows until the first picture is there", async () => {
   const tell = await start();
   expect(startTracing.mock.calls[0]![1]).toEqual({ samples: 64, denoise: true });
@@ -188,6 +273,7 @@ async function renderFrom(before: () => void = () => {}) {
   await act(async () => goTo("upright"));
   await act(async () => before());
   await take();
+  await press("Start");
   await vi.waitFor(() => expect(startTracing).toHaveBeenCalled());
   return startTracing.mock.calls[0]![0];
 }

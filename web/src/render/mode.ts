@@ -54,18 +54,28 @@ function newPicture() {
   return picture;
 }
 
+/** Shows the settings, and how the picture will look. Nothing is computed before Start. */
+export function setUpRender() {
+  if (mustWait(setUpRender)) return;
+  // A snapshot has the look and the light of this one, so you see what you get.
+  useView.setState({ shading: "realistic" });
+  set({ isSettingUp: true });
+}
+
+/** Starts, or makes the picture again. */
 export function openRender() {
   if (mustWait(openRender)) return;
   const parts = visibleParts();
   // Before the first render the button says so, but the last part can also go during one.
   if (!parts.length) {
-    closeRender();
+    closeSnapshot();
     say(nothing());
     return;
   }
-  // A snapshot has the look and the light of this one, so you see what you get.
+  // Simple can have been chosen since.
   useView.setState({ shading: "realistic" });
   set({
+    isSettingUp: false,
     render: {
       stage: "preparing",
       samples: 0,
@@ -76,9 +86,32 @@ export function openRender() {
   });
 }
 
+/** Ends a render. The settings stay, as the view can still change before Start. */
 export const closeRender = () => {
   if (get().render) set({ render: undefined, zoom: WHOLE, size: undefined });
 };
+
+/** Enter, also after the view was moved. Gives back whether the settings were showing. */
+export function startFromSettings() {
+  if (!get().isSettingUp) return false;
+  const reason = whyNotRender();
+  if (reason) say(reason);
+  else openRender();
+  return true;
+}
+
+/** Gives back whether the settings were showing. */
+export function closeSettings() {
+  const { isSettingUp } = get();
+  if (isSettingUp) set({ isSettingUp: false });
+  return isSettingUp;
+}
+
+/** Closes what there is, before Start or after. */
+export function closeSnapshot() {
+  closeSettings();
+  closeRender();
+}
 
 /** Whether these look the same as when the render was started. */
 export const isSameAs = (before: VisiblePart[], now: VisiblePart[]) =>
@@ -232,8 +265,8 @@ export function savePicture() {
 
 // It is a picture of one document. Another one needs another picture.
 useServer.subscribe((now, before) => {
-  if (now.name !== before.name && now.file !== before.file) closeRender();
+  if (now.name !== before.name && now.file !== before.file) closeSnapshot();
 });
 useFile.subscribe((now, before) => {
-  if (now.currentId !== before.currentId) closeRender();
+  if (now.currentId !== before.currentId) closeSnapshot();
 });

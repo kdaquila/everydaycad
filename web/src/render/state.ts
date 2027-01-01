@@ -1,6 +1,7 @@
 import { create } from "zustand";
 
 import type { VisiblePart } from "@/section/shown";
+import { isObject, read, write } from "@/state/kept";
 
 import type { Size } from "./size";
 
@@ -35,6 +36,8 @@ export const WHOLE: Zoom = { scale: 1, x: 0.5, y: 0.5 };
 interface RenderState {
   /** Whether this browser has WebGPU and a graphics chip for it. Until that is known, it hasn't. */
   canRender: boolean;
+  /** Whether the settings show, before Start. The view is still free then, and there is no `render`. */
+  isSettingUp: boolean;
   render: Render | undefined;
   /** It stays when a render goes on or is made again, unless `size` changes. */
   zoom: Zoom;
@@ -44,15 +47,32 @@ interface RenderState {
   denoise: boolean;
 }
 
+/** What was chosen last. It belongs to the person and the computer, and is never in a file. */
+export const SNAPSHOT = "everydaycad.snapshot";
+
+function keptSettings() {
+  const kept = read(SNAPSHOT);
+  const { samples, denoise } = isObject(kept) ? kept : {};
+  return {
+    samples: SAMPLES.find((each) => each === samples) ?? 64,
+    denoise: denoise !== false,
+  };
+}
+
 export const useRender = create<RenderState>(() => ({
   canRender: false,
+  isSettingUp: false,
   render: undefined,
   zoom: WHOLE,
   size: undefined,
-  samples: 64,
-  denoise: true,
+  ...keptSettings(),
 }));
+useRender.subscribe(({ samples, denoise }, before) => {
+  if (samples !== before.samples || denoise !== before.denoise)
+    write(SNAPSHOT, { samples, denoise });
+});
 
+/** From Start on, until it is closed. */
 export const isRendering = () => useRender.getState().render !== undefined;
 
 /** Commands that still work beside a render, although others of their menu don't. */
