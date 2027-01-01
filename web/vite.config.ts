@@ -13,6 +13,7 @@ export default defineConfig({
     environment: "jsdom",
     setupFiles: "src/testSetup.ts",
     globalSetup: "src/testEngine.ts",
+    pool: "threads", // A new thread for each file starts faster than a new process, above all on Windows.
     // A busy computer can take several times longer than usual.
     testTimeout: 20_000,
     hookTimeout: 20_000,

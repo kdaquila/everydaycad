@@ -124,11 +124,11 @@ export default defineConfig({
         dependsOn: ["engine:install"],
       },
       "engine:test:beside": {
-        command: `${pytest} --ignore=tests/test_server.py --ignore=tests/test_saving.py "--ignore-glob=tests/test_[!is]*.py" --junitxml=../node_modules/.tmp/beside-tests.xml`,
+        command: `${pytest} --ignore=tests/test_server.py --ignore=tests/test_saving.py "--ignore-glob=tests/test_[!ghips]*.py" --junitxml=../node_modules/.tmp/beside-tests.xml`,
         dependsOn: ["engine:install"],
       },
       "engine:test:1": {
-        command: `${pytest} "--ignore-glob=tests/test_[!acdeh]*.py" --junitxml=../node_modules/.tmp/engine-tests-1.xml`,
+        command: `${pytest} "--ignore-glob=tests/test_[!acde]*.py" --junitxml=../node_modules/.tmp/engine-tests-1.xml`,
         dependsOn: ["engine:install"],
       },
       "engine:test:2": {
@@ -136,7 +136,7 @@ export default defineConfig({
         dependsOn: ["engine:install"],
       },
       "engine:test:3": {
-        command: `${pytest} "--ignore-glob=tests/test_[a-eh-jmnrsu]*.py" --junitxml=../node_modules/.tmp/engine-tests-3.xml`,
+        command: `${pytest} "--ignore-glob=tests/test_[a-eg-jmnprsu]*.py" --junitxml=../node_modules/.tmp/engine-tests-3.xml`,
         dependsOn: ["engine:install"],
       },
     },
