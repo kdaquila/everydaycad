@@ -1,3 +1,4 @@
+import { rowForTest } from "@/list/rowForTest";
 import { useExtrude } from "@/extrude/state";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
@@ -300,11 +301,11 @@ test("only the last file that was picked counts", async () => {
 });
 
 test("a double-click on the step picks another solid of the same file", async () => {
-  await act(async () => void fireEvent.doubleClick(screen.getAllByText("Arm").at(-1)!));
+  await act(async () => void fireEvent.doubleClick(rowForTest("steps", "Arm")));
   expect(panel()?.textContent).toContain(OLD);
   await key("Enter");
   expect(canUndo()).toBe(false);
-  await act(async () => void fireEvent.doubleClick(screen.getAllByText("Arm").at(-1)!));
+  await act(async () => void fireEvent.doubleClick(rowForTest("steps", "Arm")));
   await choose("Arm", "Motor");
   await act(async () => void fireEvent.click(bring()));
   expect(steps()[1]).toMatchObject({ file: OLD, solid: "Motor" });

@@ -5,6 +5,7 @@ import { onKeyDown } from "@/commands/shortcuts";
 import { commandOf, runCommand } from "@/commands/commands";
 import { useDeleting } from "@/deleting/state";
 import type { Combine, EcadDocument, EcadFile, Step } from "@/format";
+import { useHiding } from "@/hiding/state";
 import { nextProblem } from "@/list/actions";
 import { findRow, isLit, namesForTest, rowForTest } from "@/list/rowForTest";
 import { useList } from "@/list/state";
@@ -80,6 +81,7 @@ const open = (steps?: Step[]) => act(() => openForTest(fileWith(steps)));
 const all = home.steps.map(({ name }) => name);
 
 beforeEach(() => {
+  useHiding.setState(useHiding.getInitialState(), true);
   useDeleting.setState(useDeleting.getInitialState(), true);
   useList.setState(useList.getInitialState(), true);
   useWindow.setState(startingWindow(1400));
@@ -99,8 +101,10 @@ beforeEach(() => {
 afterEach(() => {
   window.removeEventListener("keydown", onKeyDown);
   cleanup();
+  vi.restoreAllMocks();
 });
 
+const isGrey = (name: string) => tile(name).className.includes("opacity-50");
 const namesOfGroups = () => currentDocument()?.steps.flatMap(({ group }) => group ?? []);
 const tile = (name: string) => rowForTest("steps", name);
 const row = (name: string) => rowForTest("outline", name);
@@ -201,7 +205,7 @@ test("what is selected in one list is scrolled to in the other, and keeps the ke
   const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
   row("Cover").focus();
   fireEvent.click(row("Cover"));
-  expect(scroll.mock.contexts).toContain(tile("Cover"));
+  expect(scroll.mock.contexts).toContain(tile("Cover").closest("[data-whole]"));
   expect(document.activeElement).toBe(row("Cover"));
   scroll.mockRestore();
 });
@@ -380,4 +384,47 @@ test("it goes to the end for a new last step, but not for one that comes back in
   expect(box.scrollLeft).toBe(100);
   open([...home.steps, sketch("Late")]);
   expect(box.scrollLeft).toBe(900);
+});
+
+test("selecting a part goes to its first step, unless one of them is in sight", () => {
+  const scrolled: string[] = [];
+  vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function scrollIntoView(
+    this: Element,
+  ) {
+    if (this.matches("[data-list=steps] *")) scrolled.push(this.textContent ?? "");
+  });
+  const box = tile("Slab").closest(".overflow-auto")!;
+  box.getBoundingClientRect = () => new DOMRect(0, 0, 100, 100);
+  const spot = (name: string, left: number) => {
+    tile(name).closest("[data-whole]")!.getBoundingClientRect = () => new DOMRect(left, 0, 50, 50);
+  };
+  for (const name of tiles()) spot(name, 500);
+  fireEvent.click(row("Lid"));
+  expect(scrolled).toEqual([expect.stringContaining("Plate")]);
+
+  act(() => select(null));
+  spot("Plate", 20);
+  fireEvent.click(row("Lid"));
+  expect(scrolled).toHaveLength(1);
+});
+
+test("it goes back to the end after the panel has moved", () => {
+  cleanup();
+  const panel = document.body.appendChild(document.createElement("div"));
+  panel.dataset.panelBox = "";
+  render(<StepsPanel />, { container: panel });
+  const box = tile("Slab").closest(".overflow-auto")!;
+  Object.defineProperty(box, "scrollWidth", { value: 900, configurable: true });
+  box.scrollLeft = 0;
+  panel.dispatchEvent(new Event("moved"));
+  expect(box.scrollLeft).toBe(900);
+  cleanup();
+  panel.remove();
+});
+
+test("a folded group is grey once all that it does to parts is left out", () => {
+  open(grouped({ cover: "Top", plate: "Top" }));
+  expect(isGrey("Top")).toBe(false);
+  act(() => useHiding.setState({ hidden: new Set(["lid"]) }));
+  expect(isGrey("Top")).toBe(true);
 });

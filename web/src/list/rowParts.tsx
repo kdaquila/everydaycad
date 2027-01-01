@@ -149,8 +149,9 @@ export function Flagged({ rows, isInLine }: { rows: Row[]; isInLine?: boolean })
       variant="link"
       className={cn(
         "gap-2.5 px-2",
-        !isInLine &&
-          "sticky -bottom-2 z-10 flex h-auto min-h-tool w-full justify-start rounded-none bg-surface text-left whitespace-normal",
+        isInLine
+          ? "min-w-0 shrink"
+          : "sticky -bottom-2 z-10 flex h-auto min-h-tool w-full justify-start rounded-none bg-surface text-left whitespace-normal",
       )}
       onClick={nextProblem}
     >
@@ -160,7 +161,9 @@ export function Flagged({ rows, isInLine }: { rows: Row[]; isInLine?: boolean })
       >
         !
       </span>
-      {count === 1 ? `1 ${what} needs a look` : `${count} ${what}s need a look`}
+      <span className={cn(isInLine && "truncate")}>
+        {count === 1 ? `1 ${what} needs a look` : `${count} ${what}s need a look`}
+      </span>
     </Button>
   );
 }

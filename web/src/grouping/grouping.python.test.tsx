@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { Vector3 } from "three";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "vite-plus/test";
 
+import { rowForTest } from "@/list/rowForTest";
 import { App } from "@/App";
 import { commandOf, runCommand } from "@/commands/commands";
 import type { EcadDocument, EcadFile, Joint } from "@/format";
@@ -99,7 +100,7 @@ const said = () => useWindow.getState().notice;
 const text = () => panel().getByRole("status").textContent;
 /** The parts with the mark for that in the list. */
 const stays = () =>
-  PARTS.filter((name) => within(screen.getByRole("region", { name })).queryByText(", stays still"));
+  PARTS.filter((name) => within(rowForTest("outline", name)).queryByText(", stays still"));
 function makeGroup(...parts: string[]) {
   pick(...parts);
   run("rigidGroup");
@@ -113,7 +114,7 @@ test("a group is made of what is selected, changed and deleted, and every change
     { id: "rigid-group-1", name: "Rigid group 1", parts: ["shaft", "gear"] },
   ]);
   expect(useFile.getState().past).toHaveLength(1);
-  const list = within(screen.getByRole("region", { name: "Rigid groups" }));
+  const list = within(screen.getByRole("region", { name: "Joints" }));
   expect(list.getByText("Shaft, Gear")).toBeDefined();
   expect(useSelection.getState().selected).toMatchObject([{ kind: "rigid_group" }]);
 

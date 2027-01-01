@@ -41,8 +41,10 @@ export function StepTile({
   const hasMessage = isFlagged || Boolean(note);
   return (
     <div
+      data-whole=""
+      data-related={isRelated || undefined}
       className={cn(
-        "group/row relative flex shrink-0 rounded-control hover:bg-raised",
+        "group/row relative flex shrink-0 scroll-mx-6 rounded-control hover:bg-raised",
         isRelated && "bg-raised",
         isSelected && "bg-selected-row hover:bg-selected-row",
         isDoomed && "bg-doomed-row hover:bg-doomed-row",
@@ -64,7 +66,7 @@ export function StepTile({
           })}
           title={whyNot ?? (description?.trim() ? undefined : name)}
           className={cn(
-            "flex max-w-36 min-w-20 scroll-mx-6 flex-col items-center rounded-control px-2 pt-2 pb-1.5 text-center",
+            "flex max-w-36 min-w-20 flex-col items-center rounded-control px-2 pt-2 pb-1.5 text-center",
             isFaint && "opacity-50",
           )}
           onClick={onClick}

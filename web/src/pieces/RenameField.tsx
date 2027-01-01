@@ -39,6 +39,7 @@ export function RenameField({
   const nameField = useRef<HTMLInputElement>(null);
   const descriptionField = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
+    both.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     const below = startsBelow ? descriptionField.current : null;
     below?.focus();
     below?.setSelectionRange(below.value.length, below.value.length);

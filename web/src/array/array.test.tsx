@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import { App } from "@/App";
@@ -275,7 +275,9 @@ test("copies of whole parts are parts of their own, in the same step to undo", a
   };
   synced = [{ document: "d", removed: [], added: [copy] }];
   await start();
-  await click("Parts");
+  await act(
+    async () => void fireEvent.click(within(panel()!).getByRole("button", { name: "Parts" })),
+  );
   await pickPart("bolt");
   await type("Count", "2");
   await vi.waitFor(() => {

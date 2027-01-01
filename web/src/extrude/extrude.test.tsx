@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { Vector3 } from "three";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
+import { rowForTest } from "@/list/rowForTest";
 import { App } from "@/App";
 import { hideAreas } from "@/area/mode";
 import { commandOf, runCommand } from "@/commands/commands";
@@ -614,7 +615,7 @@ test("a step opens with everything that it has, and closing it changes nothing",
   };
   const file = withStep(full);
   open(file);
-  fireEvent.doubleClick(button("Slot"));
+  fireEvent.doubleClick(rowForTest("steps", "Slot"));
   expect(screen.getByRole("form", { name: "Slot" })).toBeTruthy();
   expect(box("Distance").value).toBe("height");
   expect(box("Also back").value).toBe("1");

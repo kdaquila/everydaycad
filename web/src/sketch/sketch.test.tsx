@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
+import { rowForTest } from "@/list/rowForTest";
 import { App } from "@/App";
 import type { EcadFile, Extrude, Position, Sketch } from "@/format";
 import { select, useSelection } from "@/model/selection";
@@ -209,7 +210,7 @@ test("Esc closes a sketch, and a new one that is still empty goes away", async (
 
 test("the X only closes a sketch, and undo takes back what was drawn", async () => {
   act(() => openCube([drawing("old")]));
-  await user.dblClick(screen.getByText("old"));
+  await user.dblClick(rowForTest("steps", "old"));
   act(() => changeSketch("old", (now) => ({ ...now, shapes: [] })));
 
   await user.click(screen.getByRole("button", { name: "Close" }));
@@ -232,9 +233,9 @@ test("a new sketch that is still empty goes away when a tool takes its place", a
 
 test("another sketch can be opened from the list, and the first one keeps what was drawn", async () => {
   act(() => openCube([drawing("old"), drawing("other")]));
-  await user.dblClick(screen.getByText("old"));
+  await user.dblClick(rowForTest("steps", "old"));
   act(() => changeSketch("old", (now) => ({ ...now, shapes: [] })));
-  await user.dblClick(screen.getByText("other"));
+  await user.dblClick(rowForTest("steps", "other"));
   expect(useSketch.getState().open?.id).toBe("other");
   expect(sketch()?.shapes).toHaveLength(0);
 });
@@ -322,7 +323,7 @@ test("points are where the engine put them, until they are moved", async () => {
     outside: {},
   } satisfies SketchShape;
   act(() => openCube([drawing("old", "plate/top")], [built]));
-  await user.dblClick(screen.getByText("old"));
+  await user.dblClick(rowForTest("steps", "old"));
 
   await move([1.02, 2.02]);
   expect(useSketch.getState().mark).toMatchObject({ at: [1, 2], name: "Point" });

@@ -33,6 +33,7 @@ const boxes = new Map<PanelName, HTMLElement>();
 function boxOf(name: PanelName) {
   const box = boxes.get(name) ?? document.createElement("div");
   box.className = "@container h-full overflow-auto";
+  box.dataset.panelBox = "";
   boxes.set(name, box);
   return box;
 }
@@ -53,6 +54,8 @@ export function PanelBody({ name }: { name: PanelName }) {
     const { scrollTop } = box;
     spot.current?.append(box);
     box.scrollTop = scrollTop; // The browser forgets it when an element moves.
+    // So it does for what scrolls inside it, which has to see to that itself.
+    box.dispatchEvent(new Event("moved"));
   }, [name]);
   return <div ref={spot} className="h-full" />;
 }

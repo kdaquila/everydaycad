@@ -66,7 +66,11 @@ export function useScrolledTo(isAt: boolean | undefined) {
   const button = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!isAt || !button.current) return;
-    button.current.scrollIntoView({ block: "nearest", inline: "nearest" });
+    // With its message, if it has one.
+    (button.current.closest("[data-whole]") ?? button.current).scrollIntoView({
+      block: "nearest",
+      inline: "nearest",
+    });
     const before = document.activeElement?.closest("[data-row]");
     // The Outline and the Steps panel can both have a row for the same thing.
     const isSameList = before?.closest("[data-list]") === button.current.closest("[data-list]");
@@ -162,8 +166,11 @@ export function ListRow({
   const hasMessage = isFlagged || Boolean(note);
   return (
     <div
+      data-whole=""
+      data-related={isRelated || undefined}
       className={cn(
-        "group/row relative flex rounded-control hover:bg-raised",
+        // The line with the problems can lie over the lowest rows.
+        "group/row relative flex scroll-mb-10 rounded-control hover:bg-raised",
         (tag || depth > 0) && "@container/row",
         isRelated && "bg-raised",
         isSelected && "bg-selected-row hover:bg-selected-row",

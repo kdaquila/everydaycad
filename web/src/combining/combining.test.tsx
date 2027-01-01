@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
+import { namesForTest } from "@/list/rowForTest";
 import { App } from "@/App";
 import { commandOf, runCommand } from "@/commands/commands";
 import { searchCommands } from "@/commands/search";
@@ -325,8 +326,8 @@ test("taking out the part that stays says which parts come back", async () => {
 
 test("a part that is used up is only a piece of another one for the other tools", async () => {
   open(withStep(joined));
-  const base = screen.getByRole("region", { name: "Base" });
-  expect(within(base).getByRole("region", { name: "Peg, used by Combine 1" })).toBeTruthy();
+  expect(namesForTest("outline")).toContain("Base");
+  expect(namesForTest("outline")).not.toContain("Peg");
   expect(screen.getByRole("button", { name: /^Hinge/ }).textContent).toContain("Off · ");
   expect(screen.getByRole("button", { name: /^Pair/ }).textContent).toContain("Off · ");
   expect(screen.getByRole("button", { name: /^All/ }).textContent).not.toContain("Off");

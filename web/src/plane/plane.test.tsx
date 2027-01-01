@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
+import { rowForTest } from "@/list/rowForTest";
 import { App } from "@/App";
 import { commandOf, runCommand } from "@/commands/commands";
 import type { EcadFile, LeanPlace, PlaneStep, Sketch, Step } from "@/format";
@@ -261,12 +262,12 @@ test("Esc closes an empty plane and keeps one that was started", async () => {
 test("a double click opens a plane, and closing it unchanged leaves it alone", async () => {
   open([pinPlane], [built]);
   const before = openFile();
-  await user.dblClick(screen.getByRole("button", { name: /^Pin plane/ }));
+  await user.dblClick(rowForTest("steps", "Pin plane"));
   expect(screen.getByRole("form", { name: "Pin plane" })).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Close" }));
   expect(openFile()).toBe(before);
 
-  await user.dblClick(screen.getByRole("button", { name: /^Pin plane/ }));
+  await user.dblClick(rowForTest("steps", "Pin plane"));
   await type("Lean to x", "7");
   await user.keyboard("{Enter}");
   expect(plane()).toEqual({ ...pinPlane, place: { ...pinPlane.place, toward_x: 7 } });
@@ -339,7 +340,7 @@ const outside = (step: Leaning) =>
     const next = document!.steps.map((each) => (each.id === step.id ? step : each));
     useServer.setState({ file: { ...file, documents: [{ ...document!, steps: next }] } });
   });
-const edit = async () => user.dblClick(screen.getByRole("button", { name: /^Pin plane/ }));
+const edit = async () => user.dblClick(rowForTest("steps", "Pin plane"));
 
 test("what something else changes meanwhile is kept, beside what was typed", async () => {
   open([pinPlane], [built]);

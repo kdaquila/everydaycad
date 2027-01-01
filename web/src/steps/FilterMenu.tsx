@@ -31,7 +31,9 @@ export function FilterMenu({ document }: { document: EcadDocument }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        render={<Button className="min-w-0 shrink" aria-label={`Steps that show: ${shown.name}`} />}
+        render={
+          <Button className="min-w-32 shrink" aria-label={`Steps that show: ${shown.name}`} />
+        }
       >
         <Icon name={shown.icon} />
         <span className="truncate">{shown.name}</span>

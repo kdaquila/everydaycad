@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { Vector3 } from "three";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vite-plus/test";
 
+import { rowForTest } from "@/list/rowForTest";
 import { App } from "@/App";
 import { commandOf, runCommand } from "@/commands/commands";
 import { finishDeleting, startDeleting } from "@/deleting/mode";
@@ -124,7 +125,7 @@ const view = () => screen.getByRole("region", { name: "3D view" });
 const run = (id: Parameters<typeof commandOf>[0]) => act(() => runCommand(commandOf(id)));
 const press = (key: string) => act(() => void fireEvent.keyDown(document.body, { key }));
 const section = () => useSection.getState().section;
-const row = (name: string) => screen.getByRole("button", { name });
+const row = (name: string) => rowForTest("outline", name);
 const said = () => useWindow.getState().notice;
 const lookFromAbove = () =>
   act(() => useView.setState({ pose: lookFrom(useView.getState().pose, 0, 0, 1) }));

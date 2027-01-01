@@ -70,7 +70,12 @@ test("Units in the File menu changes how the open file is shown, in one step to 
 
 test("a variable keeps being a length, or a number without a unit", () => {
   render(<App />);
-  act(() => useWindow.setState({ open: { ...useWindow.getState().open, bottom: true } }));
+  act(() =>
+    useWindow.setState({
+      front: "variables",
+      open: { ...useWindow.getState().open, bottom: true },
+    }),
+  );
   expect(field("Value of wide").value).toBe("24 in");
   act(inInches);
   expect(field("Value of wide").value).toBe("24");

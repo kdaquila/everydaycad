@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vite-plus/test";
 
+import { rowForTest } from "@/list/rowForTest";
 import { App } from "@/App";
 import type { Position, Sketch } from "@/format";
 import { settled } from "@/sketch/engineForTest";
@@ -29,7 +30,7 @@ export async function openInPage(sketch: Sketch) {
   openForTest(fileWith(sketch));
   render(<App />);
   vi.spyOn(view(), "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, WIDTH, HEIGHT));
-  await user.dblClick(screen.getByText(sketch.name));
+  await user.dblClick(rowForTest("steps", sketch.name));
   // A real press on the view takes the keyboard away from the list.
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   await nextFrame();

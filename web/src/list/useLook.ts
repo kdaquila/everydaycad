@@ -12,6 +12,7 @@ import { isShown, useWindow } from "@/state/window";
 import { usersIn } from "@/steps/rows";
 
 import { cursorIn, keyOfProblem } from "./actions";
+import { useStaysInSight } from "./inSight";
 import { parentsOf, partThing, type Row, stepThing } from "./rows";
 import { type ListName, useList } from "./state";
 import { useWhyNot } from "./taking";
@@ -87,6 +88,7 @@ export function useLook(list: ListName, document: EcadDocument, rows: Row[], pro
   const found = cursorIn(rows, selected, cursor)?.key;
   // What is folded away can't be scrolled to, so the folded row stands for it.
   const at = found && (parentsOf(rows, found).findLast((key) => folded.has(key)) ?? found);
+  useStaysInSight(list, isSeen ? at : undefined);
   // Without one, Tab goes back to where you were.
   const current = at ?? (rows.find(({ key }) => key === cursor) ?? rows[0])?.key;
 

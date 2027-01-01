@@ -6,6 +6,7 @@ import { hidesAlone } from "@/hiding/eyes";
 import { isShaping } from "@/hiding/steps";
 import { flaggedRows } from "@/list/actions";
 import { Flagged } from "@/list/rowParts";
+import { showRelated, whenItChanges } from "@/list/inSight";
 import { RowMenu } from "@/list/RowMenu";
 import { stepKey } from "@/list/rows";
 import { useList } from "@/list/state";
@@ -51,6 +52,9 @@ const goToEnd = (box: HTMLElement) => {
   box.scrollLeft = box.scrollWidth;
   box.scrollTop = box.scrollHeight;
 };
+const isAtItsEnd = (box: HTMLElement) =>
+  box.scrollWidth - box.clientWidth - box.scrollLeft < 2 &&
+  box.scrollHeight - box.clientHeight - box.scrollTop < 2;
 
 function Steps({
   file,
@@ -92,18 +96,25 @@ function Steps({
     // It also stays there when a message makes the list longer. What is selected has to stay in sight.
     if (isNew || (at === undefined && (isOther || isAtEnd.current))) {
       goToEnd(box);
+      isAtEnd.current = true;
     }
   });
+  // A part has no step of its own here, so this goes to those that shape it.
+  const partsNow = at === undefined && isSeen ? [...chosenParts].join(" ") : "";
+  useEffect(() => {
+    const box = scroller.current;
+    if (!partsNow || !box) return;
+    showRelated("steps", box);
+    isAtEnd.current = isAtItsEnd(box);
+  }, [partsNow]);
   const isFree = at === undefined;
   useEffect(() => {
     const box = scroller.current;
     if (!box || !isFree) return undefined;
     // The panel gets its final size only after it is drawn, and another one with the window.
-    const watcher = new ResizeObserver(() => {
+    return whenItChanges(box, () => {
       if (isAtEnd.current) goToEnd(box);
     });
-    watcher.observe(box);
-    return () => watcher.disconnect();
   }, [isFree]);
 
   const isRelated = ({ id, part }: Step) =>
@@ -112,6 +123,10 @@ function Steps({
   const lookOfStep = (step: Step) => {
     const its = lookOf(step);
     return hidesAlone(step) ? { whyNot: its.whyNot, isFaint: its.whyNot !== undefined } : its;
+  };
+  const areFaint = (steps: Step[]) => {
+    const shaping = steps.filter((step) => !hidesAlone(step));
+    return (shaping.length ? shaping : steps).every((step) => lookOfStep(step).isFaint);
   };
   const stepItem = (step: Step, depth: number) => {
     const key = stepKey(step.id);
@@ -146,7 +161,8 @@ function Steps({
           // What stands out inside it can't be seen then.
           isRelated={isFolded && steps.some((step) => isRelated(step) || chosen.has(step.id))}
           isDoomed={steps.every(({ id }) => doomed.has(id))}
-          isFaint={steps.every((step) => lookOfStep(step).isFaint)}
+          // Its sketches and construction are never grey here, so only the others count.
+          isFaint={areFaint(steps)}
           {...stateOf(key)}
         />
         {!isFolded && steps.map((step) => stepItem(step, 1))}
@@ -163,11 +179,7 @@ function Steps({
       <div
         ref={scroller}
         onScroll={({ currentTarget: box }) => {
-          const [across, down] = [
-            box.scrollWidth - box.clientWidth,
-            box.scrollHeight - box.clientHeight,
-          ];
-          isAtEnd.current = across - box.scrollLeft < 2 && down - box.scrollTop < 2;
+          isAtEnd.current = isAtItsEnd(box);
         }}
         className={cn(
           "min-h-0 flex-1 overflow-auto px-2 pt-1",

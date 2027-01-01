@@ -1,6 +1,7 @@
-import { act, cleanup, screen } from "@testing-library/react";
+import { act, cleanup } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vite-plus/test";
 
+import { rowForTest } from "@/list/rowForTest";
 import type { Sketch } from "@/format";
 import { useServer } from "@/server/store";
 import { settled, stopEngine, useEngine } from "@/sketch/engineForTest";
@@ -101,7 +102,7 @@ test("in another sketch it lands at the same x and y, also once the original is 
     const other = { ...sketchForTest({}, []), id: "sketch-2", name: "Sketch 2" };
     change({ ...file!, documents: [{ ...document!, steps: [...document!.steps, other] }] });
   });
-  await user.dblClick(screen.getByText("Sketch 2"));
+  await user.dblClick(rowForTest("steps", "Sketch 2"));
   await act(settled);
   await press("{Control>}v{/Control}");
 
