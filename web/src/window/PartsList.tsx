@@ -41,11 +41,13 @@ import {
 } from "@/list/actions";
 import { RowMenu } from "@/list/RowMenu";
 import {
-  allStepsOf,
   alsoUsedBy,
+  canFold,
   type Group,
   jointKey,
   jointThing,
+  keysIn,
+  keysUnder,
   partKey,
   ORIGIN,
   originKey,
@@ -277,8 +279,8 @@ function RowActions({
         <Button
           variant="link"
           tabIndex={-1}
-          // Deep in a narrow list there is no room for it. A double click does the same.
-          className="px-1 @max-[8rem]/row:hidden"
+          // In a narrow list, or deep in it, the name needs that room. A double click does the same.
+          className="px-1 @max-[10rem]/row:hidden"
           aria-label={`Edit ${name}`}
           onClick={onEdit}
         >
@@ -288,6 +290,8 @@ function RowActions({
       <Button
         size="icon"
         tabIndex={-1}
+        // A right click does the same.
+        className="@max-[7rem]/row:hidden"
         aria-haspopup="menu"
         aria-label={`Options for ${name}`}
         onClick={(event) => openMenu(event, rowKey, things)}
@@ -296,6 +300,13 @@ function RowActions({
       </Button>
     </span>
   );
+}
+
+/** Where a row starts. All rows of one list have the same. */
+interface Place {
+  depth: number;
+  /** Whether any row of that list can fold. */
+  hasFoldRoom: boolean;
 }
 
 interface RowState {
@@ -317,27 +328,38 @@ interface StepState {
   whyNot?: string;
   /** Which switch of the view options hides it. */
   switchedOff?: string;
+  /** Nothing if no parts are listed inside it. */
+  isFolded?: boolean;
+  /** How many things in those have a problem, while they are folded away. */
+  flags?: number;
 }
 
 /** Everything it is given stays the same object while nothing about this step changes. */
 const StepRow = memo(function StepRow({
-  step,
-  depth,
   problems,
-  detail,
-  isRenaming,
-  ...state
-}: RowState & StepState & { step: Step; depth: number; problems: Problem[]; detail?: string }) {
-  if (problems.length)
-    return <FlaggedRow {...{ step, depth, problems, detail, isRenaming, ...state }} />;
-  return <PlainRow {...{ step, depth, detail, isRenaming, ...state }} />;
+  ...rest
+}: RowState & StepState & Place & { step: Step; problems: Problem[]; detail?: string }) {
+  if (problems.length) return <FlaggedRow {...{ problems, ...rest }} />;
+  return <PlainRow {...rest} />;
 });
 
 /** The name of a row and its description, if it can have one, both ready to change. */
-function Rewording(props: Omit<ComponentProps<typeof RenameField>, "onClose" | "isDescribing">) {
+function Rewording({
+  depth = 0,
+  hasFoldRoom,
+  ...props
+}: Omit<ComponentProps<typeof RenameField>, "onClose" | "isDescribing"> & Partial<Place>) {
   const isDescribing = useList((state) => state.isDescribing);
-  return <RenameField {...props} isDescribing={isDescribing} onClose={stopRename} />;
+  return (
+    <div style={{ paddingLeft: indentOf(depth, hasFoldRoom) }}>
+      <RenameField {...props} isDescribing={isDescribing} onClose={stopRename} />
+    </div>
+  );
 }
+
+/** The button that folds a row, if there is anything in it. */
+const foldOf = (key: string, isFolded?: boolean) =>
+  isFolded === undefined ? undefined : { isFolded, onFold: () => setFolded([key], !isFolded) };
 
 function PlainRow({
   step,
@@ -346,11 +368,14 @@ function PlainRow({
   fix,
   isHidden,
   switchedOff,
+  isFolded,
+  depth,
+  hasFoldRoom,
   ...rest
 }: RowState &
-  StepState & {
+  StepState &
+  Place & {
     step: Step;
-    depth: number;
     detail?: string;
     problems?: string[];
     fix?: { name: string; run: () => void };
@@ -363,6 +388,7 @@ function PlainRow({
       <Rewording
         name={step.name}
         description={step.description ?? ""}
+        {...{ depth, hasFoldRoom }}
         onKeep={(...typed) => renameStep(step.id, ...typed)}
       />
     );
@@ -370,6 +396,8 @@ function PlainRow({
   return (
     <ListRow
       {...rest}
+      {...{ depth, hasFoldRoom }}
+      fold={foldOf(key, isFolded)}
       icon={iconOf(step)}
       name={step.name}
       description={step.description}
@@ -415,7 +443,7 @@ function FlaggedRow({
   step,
   problems,
   ...rest
-}: RowState & StepState & { step: Step; depth: number; problems: Problem[]; detail?: string }) {
+}: RowState & StepState & Place & { step: Step; problems: Problem[]; detail?: string }) {
   useBuilt();
   const lost = problems.find((problem) => canPickAgain(problem, step));
   return (
@@ -511,6 +539,7 @@ const RigidGroupRow = memo(function RigidGroupRow({
 const HeadingRow = memo(function HeadingRow({
   of,
   depth,
+  hasFoldRoom,
   problems = NONE,
   flags,
   isFolded,
@@ -520,23 +549,23 @@ const HeadingRow = memo(function HeadingRow({
   isUsed = false,
   switchedOff,
   ...state
-}: RowState & {
-  of: Part | Group;
-  /** Whether a combine has made it a piece of another part, which it is hidden and moved with. */
-  isUsed?: boolean;
-  /** Which switch of the view options hides it. */
-  switchedOff?: string;
-  /** Whether it stays when joints move the others, if that says something here. */
-  isStaying?: boolean;
-  /** The kind of file that it comes from, such as `STL`. */
-  importedAs?: string;
-  depth: number;
-  problems?: Problem[];
-  /** How many steps in it have a problem. */
-  flags: number;
-  /** Nothing if it has nothing in it. */
-  isFolded?: boolean;
-}) {
+}: RowState &
+  Place & {
+    of: Part | Group;
+    /** Whether a combine has made it a piece of another part, which it is hidden and moved with. */
+    isUsed?: boolean;
+    /** Which switch of the view options hides it. */
+    switchedOff?: string;
+    /** Whether it stays when joints move the others, if that says something here. */
+    isStaying?: boolean;
+    /** The kind of file that it comes from, such as `STL`. */
+    importedAs?: string;
+    problems?: Problem[];
+    /** How many things in it have a problem, while it is folded. */
+    flags: number;
+    /** Nothing if it has nothing in it. */
+    isFolded?: boolean;
+  }) {
   const { name } = of;
   const group = "steps" in of ? of : undefined;
   const [key, things] = group
@@ -552,6 +581,7 @@ const HeadingRow = memo(function HeadingRow({
       <Rewording
         name={name}
         description={group ? undefined : (description ?? "")}
+        {...{ depth, hasFoldRoom }}
         onKeep={rename}
       />
     );
@@ -569,12 +599,9 @@ const HeadingRow = memo(function HeadingRow({
           ? [{ icon: "move" as const, name: "Moved from where it was drawn" }]
           : []),
       ]}
-      depth={depth}
+      {...{ depth, hasFoldRoom, flags }}
       problems={messagesOf(problems)}
-      flags={isFolded ? flags : 0}
-      fold={
-        isFolded === undefined ? undefined : { isFolded, onFold: () => setFolded([key], !isFolded) }
-      }
+      fold={foldOf(key, isFolded)}
       onClick={(event) => selectRow({ key, things }, event.shiftKey)}
       onDoubleClick={() => useList.setState({ renaming: key })}
       onContextMenu={(event) => openMenu(event, key, things)}
@@ -651,7 +678,7 @@ const FixedRow = memo(function FixedRow({
       isHeading={depth === 0}
       depth={depth}
       flags={isFolded ? flags : 0}
-      fold={{ isFolded, onFold: () => setFolded([rowKey], !isFolded) }}
+      fold={foldOf(rowKey, isFolded)}
       onClick={(event) => selectRow({ key: rowKey, things }, event.shiftKey)}
       onContextMenu={(event) => openMenu(event, rowKey, things)}
       actions={
@@ -735,6 +762,11 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
     // Where a sketch or plane is used, wherever that is.
     ...[...chosen].flatMap((id) => users.get(id)?.map((step) => step.id) ?? []),
   ]);
+  /** What a folded row stands out for. */
+  const notable = new Set([
+    ...[...related, ...chosen].flatMap((id) => (id === undefined ? [] : [stepKey(id)])),
+    ...[...chosenParts].map(partKey),
+  ]);
   const { rigid_groups: groups = [] } = document;
   const at = cursorIn(rows, selected, cursor)?.key;
   // Without one, Tab goes back to where you were.
@@ -768,7 +800,6 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
     isAt: isSeen && key === at,
     isRenaming: key === renaming,
   });
-  const flagsIn = (steps: Step[]) => steps.filter(({ id }) => wrong.has(stepKey(id))).length;
   const isResting = (joint: string) =>
     document.joints.some((it) => it.id === joint && it.parts.some((part) => used.has(part)));
   /** While a tool asks for something, it is grey if that can't use it, and not if it is hidden. */
@@ -783,63 +814,82 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
     hasEye(step)
       ? eyeOf(stepThing(step), isMarker(step))
       : { isFaint: step.part !== undefined && isGone(partThing(step.part), eyes) };
-  const stepRow = (step: Step, depth: number) => {
+  /** What is to be said of the rows in a folded one, which can't be seen then. */
+  const heading = (isFolded: boolean, keysOf: () => string[]) => {
+    const keys = isFolded ? keysOf() : [];
+    return {
+      flags: keys.filter((key) => wrong.has(key)).length,
+      isRelated: keys.some((key) => notable.has(key)),
+    };
+  };
+  /** Whether the rows of a list leave room for the button that folds one. */
+  const haveFoldRoom = (items: (Step | Group | Section)[]) =>
+    items.some((item) => canFold(item, sections.inside));
+  const stepRow = (step: Step, depth: number, hasFoldRoom: boolean) => {
+    const key = stepKey(step.id);
+    const inside = sections.inside.get(step.id);
+    const isFolded = folded.has(key);
+    const { flags, isRelated } = heading(inside !== undefined && isFolded, () =>
+      keysUnder(step, sections.inside),
+    );
     const homes = alsoUsedBy(step, users.get(step.id), parts, document);
     const row = (
       <StepRow
         key={step.id}
-        step={step}
-        depth={depth}
-        problems={wrong.get(stepKey(step.id)) ?? NONE}
+        {...{ step, depth, hasFoldRoom, flags }}
+        isFolded={inside && isFolded}
+        problems={wrong.get(key) ?? NONE}
         detail={
           homes.length ? `${step.part ? "Also used" : "Used"} by ${homes.join(", ")}` : undefined
         }
         isSelected={chosen.has(step.id)}
-        isRelated={related.has(step.id)}
+        isRelated={isRelated || related.has(step.id)}
         isDoomed={doomed.has(step.id)}
         {...lookOf(step)}
-        {...stateOf(stepKey(step.id))}
+        {...stateOf(key)}
       />
     );
-    const inside = sections.inside.get(step.id);
+    // The same around a folded one, as the row would be made anew otherwise, and lose the keyboard.
     return inside ? (
       <Fragment key={step.id}>
         {row}
-        {inside.map(({ part, items }) => part && partRows(part, items, depth + 1, step))}
+        {!isFolded &&
+          inside.map((section) => partRows(section, depth + 1, haveFoldRoom(inside), step))}
       </Fragment>
     ) : (
       row
     );
   };
-  const heading = (steps: Step[], isFolded: boolean) => ({
-    flags: flagsIn(steps),
-    // What stands out inside it can't be seen then.
-    isRelated: isFolded && steps.some(({ id }) => related.has(id) || chosen.has(id)),
-  });
-  const groupRows = (group: Group, depth: number) => {
+  const groupRows = (group: Group, depth: number, hasFoldRoom: boolean) => {
     const { key, name, steps } = group;
     const isFolded = folded.has(key);
     return (
       <fieldset key={key} aria-label={name} className="min-w-0">
         <HeadingRow
           of={group}
-          depth={depth}
+          {...{ depth, hasFoldRoom }}
           isFolded={isFolded}
           isSelected={steps.every(({ id }) => chosen.has(id))}
           isDoomed={steps.every(({ id }) => doomed.has(id))}
           isFaint={steps.every((step) => lookOf(step).isFaint)}
-          {...heading(allStepsOf([group], sections.inside), isFolded)}
+          {...heading(isFolded, () => keysIn([group], sections.inside))}
           {...stateOf(key)}
         />
-        {!isFolded && steps.map((step) => stepRow(step, depth + 1))}
+        {!isFolded && steps.map((step) => stepRow(step, depth + 1, haveFoldRoom(steps)))}
       </fieldset>
     );
   };
 
-  const contentOf = (items: Section["items"], depth: number) =>
-    items.map((item) => (item.kind === "group" ? groupRows(item, depth) : stepRow(item, depth)));
+  const contentOf = (items: Section["items"], depth: number, hasFoldRoom = haveFoldRoom(items)) =>
+    items.map((item) =>
+      item.kind === "group"
+        ? groupRows(item, depth, hasFoldRoom)
+        : stepRow(item, depth, hasFoldRoom),
+    );
   /** A part with its steps, on its own or inside the combine that has used it up. */
-  function partRows(part: Part, items: Section["items"], depth: number, by?: Step) {
+  function partRows(section: Section, depth: number, hasFoldRoom: boolean, by?: Step) {
+    const { part, items } = section;
+    if (!part) return null;
     const key = partKey(part.id);
     const isFolded = folded.has(key);
     const thing = partThing(part.id);
@@ -854,9 +904,9 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
       >
         <HeadingRow
           of={part}
-          depth={depth}
+          {...{ depth, hasFoldRoom }}
           problems={wrong.get(key) ?? NONE}
-          isFolded={items.length ? isFolded : undefined}
+          isFolded={canFold(section, sections.inside) ? isFolded : undefined}
           isSelected={chosenParts.has(part.id)}
           isDoomed={doomedParts?.includes(part.id) ?? false}
           isStaying={staying.has(part.id)}
@@ -864,14 +914,14 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
           switchedOff={turnOn(switchOf(thing, eyes))}
           importedAs={imported.get(part.id)}
           isUsed={by !== undefined}
-          {...heading(allStepsOf(items, sections.inside), isFolded)}
+          {...heading(isFolded, () => keysIn(items, sections.inside))}
           {...stateOf(key)}
         />
         {!isFolded && contentOf(items, depth + 1)}
         {!items.length && (
           <p
             className="py-1 pr-2 text-small text-muted"
-            style={{ paddingLeft: indentOf(depth, 36) }}
+            style={{ paddingLeft: indentOf(depth, hasFoldRoom, 38) }}
           >
             No steps yet
           </p>
@@ -946,19 +996,21 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
                 {!folded.has(SKETCHES) && contentOf(sections.sketches, 2)}
               </section>
             )}
-            {contentOf(sections.reference, 1)}
+            {/* Origin is in the same list, and can always fold. */}
+            {contentOf(sections.reference, 1, true)}
           </>
         )}
       </section>
-      {sections.rest.map(({ part, items }) => {
-        if (!part)
+      {sections.rest.map((section) => {
+        if (!section.part)
           return (
             <section key="" aria-label="Other steps">
               <h3 className="px-2 py-1.5 text-small text-muted">Other steps</h3>
-              {contentOf(items, 0)}
+              {contentOf(section.items, 0)}
             </section>
           );
-        return partRows(part, items, 0);
+        // Reference geometry is in the same list, and can always fold.
+        return partRows(section, 0, true);
       })}
       {document.joints.length > 0 && (
         <section aria-label="Joints">

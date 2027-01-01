@@ -50,8 +50,8 @@ kbd{font:inherit;font-size:13px;color:var(--dim);margin-left:auto;padding-left:1
 #p-actions{padding:6px 8px 12px}
 #p-actions h4{margin:0}
 #p-actions h4 button{width:100%;text-align:left;font-weight:500;font-size:13px;color:var(--dim);padding:10px 2px 5px;display:flex;gap:6px;align-items:center}
-#p-actions h4 button::before,.part .tw::before{content:"";width:7px;height:7px;border:solid var(--dim);border-width:0 1.5px 1.5px 0;transform:rotate(45deg) translate(-2px,-2px)}
-#p-actions h4 button.shut::before,.part.shut .tw::before{transform:rotate(-45deg)}
+#p-actions h4 button::before,.part .tw::before,.row .tw::before{content:"";width:7px;height:7px;border:solid var(--dim);border-width:0 1.5px 1.5px 0;transform:rotate(45deg) translate(-2px,-2px)}
+#p-actions h4 button.shut::before,.part.shut .tw::before,.row .tw.shut::before{transform:rotate(-45deg)}
 .act{display:flex;align-items:center;gap:10px;width:100%;min-height:36px;padding:0 10px;text-align:left;background:#1f2123;border-bottom:1px solid var(--pane)}
 .grp .act:first-of-type{border-radius:6px 6px 0 0}.grp .act:last-of-type{border-radius:0 0 6px 6px;border:0}
 .grp .act:first-of-type:last-of-type{border-radius:6px}
@@ -69,7 +69,9 @@ kbd{font:inherit;font-size:13px;color:var(--dim);margin-left:auto;padding-left:1
 #docbtn::after{content:"";margin-left:auto;width:7px;height:7px;border:solid var(--dim);border-width:0 1.5px 1.5px 0;transform:rotate(45deg) translateY(-2px);flex:none}
 .part{display:flex;align-items:center;gap:8px;padding:8px 8px 5px 12px;font-weight:600;cursor:pointer}
 .part .open{font-weight:400;font-size:13px;color:#8fc0ff}
-.part .tw::before{display:block}
+.part .tw::before,.row .tw::before{display:block}
+.row .tw{flex:none;width:7px}
+.row .tw.gap{visibility:hidden}
 .part button{margin-left:auto;color:var(--dim);font-weight:400;font-size:13px;padding:2px 6px}
 .row{display:flex;align-items:center;gap:9px;padding:0 8px 0 24px;min-height:32px;cursor:pointer}
 .row:hover{background:var(--raise)}
