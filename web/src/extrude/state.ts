@@ -118,6 +118,10 @@ export const isMaking = (kind: Draft["kind"]) => useExtrude.getState().draft?.ki
 export const goesRound = (draft: Pick<Draft, "kind" | "follows"> | undefined) =>
   draft?.kind === "revolve" || (draft?.kind === "sweep" && draft.follows === "helix");
 
+/** Whether it goes up to or around something, which is its target. */
+export const hasTarget = (draft: Pick<Draft, "kind" | "goes" | "follows">) =>
+  goesRound(draft) || (draft.kind === "extrude" && draft.goes === "face");
+
 /** Stands for every sketch that nothing is made of, beside the ids of other ones. */
 export const PATHS = "+paths";
 

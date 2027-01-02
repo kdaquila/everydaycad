@@ -4,7 +4,7 @@ import { useArray } from "@/array/state";
 import { useBlend } from "@/blend/state";
 import { useCombine } from "@/combining/state";
 import { useDuplicate } from "@/duplicating/state";
-import { useExtrude } from "@/extrude/state";
+import { type Draft as Push, hasTarget, useExtrude } from "@/extrude/state";
 import type { EcadDocument, EcadFile, Step } from "@/format";
 import { useGrouping } from "@/grouping/state";
 import { useHole } from "@/hole/state";
@@ -50,14 +50,13 @@ function idsIn(thing: object | undefined) {
     // Anything else is a choice such as "cut", which can be the id of a step as well.
     return STEPS.has(field) ? [`${used} ${text}`] : [];
   });
-  // The new part is in the file already, but the panel doesn't say which one it is.
+  // The new part can be in the file already, but the panel doesn't say which one it is.
   const made = isNew ? madeNow() : undefined;
-  return [...new Set(made ? [...ids, `step ${made.id}`] : ids)].join("\n");
+  return [...new Set(made ? [...ids, `made ${made.id}`] : ids)].join("\n");
 }
 
 const STORES = [
   usePlane,
-  useExtrude,
   useBlend,
   useArray,
   useMirroring,
@@ -68,6 +67,16 @@ const STORES = [
   useQuick,
   useCombine,
 ] as const;
+
+/** The panel also keeps a face, an axis or a path for when it goes by that again. */
+const pushed = (draft: Push | undefined) =>
+  idsIn(
+    draft && {
+      ...draft,
+      target: hasTarget(draft) ? draft.target : undefined,
+      path: draft.kind === "sweep" && draft.follows === "along" ? draft.path : [],
+    },
+  );
 
 /** A joint has an id of its own, which can be that of a step too. So only what it is on counts. */
 const joined = (draft: { sides: object } | undefined) => idsIn(draft && { sides: draft.sides });
@@ -89,6 +98,7 @@ export const atWork = () =>
   together([
     idsIn({ sketch: useSketch.getState().open?.id }),
     ...STORES.map((store) => idsIn(store.getState().draft)),
+    pushed(useExtrude.getState().draft),
     joined(useJoint.getState().draft),
     taken(useGrouping.getState().draft),
     taken(useDuplicate.getState().draft),
@@ -100,7 +110,7 @@ export function useAtWork() {
   return together([
     useSketch(({ open }) => idsIn({ sketch: open?.id })),
     usePlane(({ draft }) => idsIn(draft)),
-    useExtrude(({ draft }) => idsIn(draft)),
+    useExtrude(({ draft }) => pushed(draft)),
     useBlend(({ draft }) => idsIn(draft)),
     useArray(({ draft }) => idsIn(draft)),
     useMirroring(({ draft }) => idsIn(draft)),
@@ -149,7 +159,9 @@ function partsAt(document: EcadDocument, work: string) {
  * not one that only has the sketch that it is made from. In an empty part, the sketch says where it goes.
  */
 export function partsNeeded(document: EcadDocument, work: string) {
-  const own = stepsIn(document, work, ["step"]);
+  // What was made can still be an addition or a cut in the file, until the new part is saved.
+  const made = stepsIn(document, work, ["made"]).filter(isNewPart);
+  const own = [...stepsIn(document, work, ["step"]), ...made];
   const from = [
     ...stepsIn(document, work, ["from"]),
     ...usedBy(own.filter(isNewPart), document),

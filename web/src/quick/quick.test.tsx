@@ -752,6 +752,14 @@ test("a hidden part stays hidden while a pipe makes a new part, also once that i
   fireEvent.click(button("New part"));
   await waitFor(() => expect(openFile()!.documents[0]!.parts).toHaveLength(2));
   expect(seen()).toEqual(["part-1"]);
+  // Also if the file still has what it added before.
+  fireEvent.click(button("Add"));
+  await waitFor(() => expect(openFile()!.documents[0]!.parts).toHaveLength(1));
+  expect(seen()).toContain("plate");
+  fireEvent.click(button("New part"));
+  expect(openFile()!.documents[0]!.parts).toHaveLength(1);
+  expect(seen()).not.toContain("plate");
+  await waitFor(() => expect(openFile()!.documents[0]!.parts).toHaveLength(2));
   // With all bodies off, what is being made still shows.
   useHiding.setState({ hidden: new Set(), off: new Set(["bodies"]) });
   expect(seen()).toEqual(["part-1"]);

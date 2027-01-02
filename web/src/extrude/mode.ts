@@ -36,7 +36,6 @@ import { say, useWindow } from "@/state/window";
 import { lengthsNow } from "@/units/now";
 
 import {
-  hasTarget,
   pieceAt,
   madeBefore,
   targetField,
@@ -46,7 +45,7 @@ import {
   whyNotReady,
 } from "./choices";
 import { isChecked, problemNow, useLook, wantSaved } from "./look";
-import { type Draft, type Goes, goesRound, isExtruding, useExtrude } from "./state";
+import { type Draft, type Goes, goesRound, hasTarget, isExtruding, useExtrude } from "./state";
 import { typedWidths } from "./tapering";
 
 /* Making an extrude, a revolve, a sweep or a cut, and changing one. What is chosen is saved right away. */

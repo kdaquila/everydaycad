@@ -22,7 +22,7 @@ import { nextName, sketchIn } from "@/state/file";
 import { plainSize } from "@/units/formula";
 import { whyUnclear } from "@/units/typing";
 
-import { type Draft, goesRound, type Typed } from "./state";
+import { type Draft, goesRound, hasTarget, type Typed } from "./state";
 import { shapeFor, whyNotWidths } from "./tapering";
 
 /* What the choices in the panel come to: what can be chosen, and what the file would be with it. */
@@ -45,10 +45,6 @@ export const targetField = (kind: FromSketch["kind"]) => FIELDS[kind];
 
 /** The piece of a path that a problem is about, from where that is. */
 export const pieceAt = (where: string) => /(?:^|\/)path\/items\/([^/]+)/.exec(where)?.[1];
-
-/** Whether there has to be one. */
-export const hasTarget = (draft: Pick<Draft, "kind" | "goes" | "follows">) =>
-  goesRound(draft) || (draft.kind === "extrude" && draft.goes === "face");
 
 const idOf = ({ id }: { id: string }) => id;
 

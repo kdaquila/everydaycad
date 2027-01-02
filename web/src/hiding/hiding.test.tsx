@@ -391,12 +391,14 @@ test("a new part shows a hidden one whose face it uses, but not the one that its
     draft: draft && { ...draft, goes: "face", target: "base-slab/top" },
   }));
   expect(seen()).toEqual(["base"]);
+  // The panel remembers that face, but the part doesn't go up to it any more.
+  useExtrude.setState(({ draft }) => ({ draft: draft && { ...draft, goes: "distance" } }));
+  expect(seen()).toEqual([]);
   // It goes into the part of its sketch when that is still empty.
   extrude("in-pin");
   expect(seen()).toEqual(["pin"]);
   shut();
   // A step that is there shows the part that it makes.
-
   act(() => editExtrude("lid-slab"));
   expect(seen()).toEqual(["lid"]);
   shut();
