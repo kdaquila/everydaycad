@@ -1094,7 +1094,7 @@ How far the outline of a fillet around a rim is off at most, if the rim is 720 p
 - **Between 0.155 and 0.15 the teeth go all at once.** Above that, a little finer only costs more: at 0.25 the worst was 2.23 px too, on 24 discs. So 0.14 keeps some distance.
 - **The anti-aliasing is on,** with 4 samples for each pixel. It wasn't the cause.
 - **A flat face with many holes took most of the time.** Open CASCADE's usual way (Watson) needed 0.3 s for one with 88 edges. Its other way (Delabella) makes as many triangles in a small part of that.
-- **Delabella can leave a curved face empty, and says nothing.** That was so for 69 of 12,045 faces, from 1,487 solids of the tests. So only flat faces are done with it, and everything else after that in the usual way, which also fills in what is missing.
+- **Delabella can leave a face empty, and says nothing.** That was so for 69 of 12,045 faces, from 1,487 solids of the tests. The one that was looked at is the curved side of an extruded curve. So only flat faces are done with it, and everything else after that in the usual way, which also fills in what is missing.
 
 What the rest of the app takes, before and after. The view had 1066 × 670 pixels, and the times are typical ones of 5 to 40, in Chrome without a window. Dragging is from a new value until the page has the new shape:
 

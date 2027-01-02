@@ -39,3 +39,18 @@ def test_a_rounded_rim_has_no_teeth(fillet: float):
     sides = (rim + np.roll(rim, 1, axis=1)) / 2
     # A third of a pixel, when the disc is 720 pixels wide.
     assert max(gap(sides).max(), gap(rim.mean(axis=1)).max()) < 100 / 720 / 3
+
+
+def test_no_face_is_left_empty():
+    """The quick way for flat faces makes nothing of the curved side here."""
+    model = ecad.new("Test")
+    part = model.add_part("Arch")
+    sketch = part.add_sketch("Outline")
+    start = ecad.PathPoint(0, 0, ahead=(0, 20))
+    sketch.path([start, ecad.PathPoint(30, 0, behind=(0, 20), type="free")])
+    sketch.path([(0, 0), (30, 0)])
+    sketch.path([(15, -10), (15, 30)])
+    part.extrude(sketch, 5, areas=[sketch.area_at((20, 5))])
+    faces = drawn(model, part)
+    assert len(faces) == 5
+    assert all(len(triangles) for triangles in faces.values())
