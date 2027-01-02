@@ -186,8 +186,10 @@ export async function startTracing(
   let isRunning = false;
   let isOver = false;
   let hasScene = false;
-  /** Whether the shadow is there, so that the parts can start. */
-  let isReady = false;
+  /** Whether the shadow is there. It comes while the parts are rendered, so that those show soon. */
+  let hasShadow = !ground;
+  /** Whether everything else is done. */
+  let isOnlyShadowMissing = false;
   let stopSteps: (() => void) | undefined;
   /**
    * Samples that a pixel has on average. Some are far behind, as light can bounce many times in a hole
@@ -230,6 +232,7 @@ export async function startTracing(
     turn += 1;
     isRunning = false;
     isDenoising = false;
+    isOnlyShadowMissing = false;
     stopSteps?.();
   }
   function run() {
@@ -261,7 +264,14 @@ export async function startTracing(
   }
   function finish() {
     halt();
-    onDone();
+    if (hasShadow) onDone();
+    else isOnlyShadowMissing = true;
+  }
+  function onShadow() {
+    if (isOver) return;
+    hasShadow = true;
+    if (last.at) draw();
+    if (isOnlyShadowMissing) finish();
   }
   function showClean(cover?: Texture | null) {
     show(last.samples, true, cover);
@@ -290,10 +300,6 @@ export async function startTracing(
   /** Goes on to what is wanted now. What is there already counts. */
   async function aim(now: Wanted) {
     wanted = now;
-    if (!isReady) {
-      tracer.maxSamples = now.samples;
-      return;
-    }
     halt();
     const mine = turn;
     const counts = await tracer.getSampleCountsAsync();
@@ -362,16 +368,11 @@ export async function startTracing(
     end();
     throw problem;
   }
-  async function begin() {
-    if (ground) {
-      shadow = traceGround(renderer, ground, camera, composer);
-      await shadow.done;
-    }
-    if (isOver) return;
-    isReady = true;
-    run();
+  run();
+  if (ground) {
+    shadow = traceGround(renderer, ground, camera, composer);
+    shadow.done.then(onShadow).catch(fail);
   }
-  void begin().catch(fail);
   return {
     aim: (now) => void aim(now).catch(fail),
     paint(color) {

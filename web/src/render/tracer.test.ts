@@ -41,7 +41,14 @@ class FakeTracer extends EventDispatcher<Events> {
   }
 }
 let tracer: FakeTracer;
-const keep = (made: FakeTracer) => void (tracer = made);
+/** For the shadow. */
+let groundTracer: FakeTracer | undefined;
+let hasGround = false;
+const keep = (made: FakeTracer) => {
+  if (hasGround && tracers++) groundTracer = made;
+  else tracer = made;
+};
+let tracers = 0;
 vi.mock("three-gpu-pathtracer/webgpu", () => ({ WebGPUPathTracer: FakeTracer }));
 vi.mock("three-mesh-bvh/worker", () => ({ GenerateMeshBVHWorker: undefined }));
 vi.mock("oidn-webgpu", () => ({ loadDenoiser: undefined }));
@@ -53,6 +60,7 @@ vi.mock("./compose", () => ({
   pictureOf: () => ({ dispose: () => {} }),
   makeComposer: () => ({
     keep: (layers: { clean?: unknown }) => void (drawn = "clean" in layers ? "clean" : "grain"),
+    keepGround: () => {},
     paint: painted,
     dispose: () => {},
   }),
@@ -61,6 +69,7 @@ vi.mock("./compose", () => ({
 let covering: Promise<null> | undefined;
 vi.mock("./guides", () => ({
   Denoiser: class {
+    texture = {};
     addEventListener() {}
     prepare() {}
     coverOf = () => covering;
@@ -69,7 +78,7 @@ vi.mock("./guides", () => ({
   },
 }));
 vi.mock("./scene", () => ({
-  makeScenes: () => ({ scene: {}, camera: {} }),
+  makeScenes: () => ({ scene: {}, camera: {}, ...(hasGround && { ground: {} }) }),
   threadFor: async () => undefined,
 }));
 vi.mock("./pace", () => ({ keepGoing: () => () => {} }));
@@ -107,6 +116,8 @@ const news = () => told.splice(0);
 
 beforeEach(() => {
   covering = undefined;
+  hasGround = false;
+  tracers = 0;
   now = 1000;
   told = [];
   vi.stubGlobal(
@@ -343,4 +354,29 @@ test("with clear parts, the clean picture waits for how much they cover", async 
   late.dispatchEvent(new Event("there"));
   await covering;
   expect(news()).toEqual([]);
+});
+
+test.each([true, false])("the parts don't wait for the shadow, Denoise %s", async (denoise) => {
+  hasGround = true;
+  await start({ samples: 16, denoise });
+  reach(5);
+  expect(news()).toEqual(["grain 5"]);
+  // Everything else is done first.
+  reach(16);
+  if (denoise) clean();
+  expect(news()).toEqual(denoise ? ["grain 16", "denoising", "clean 16"] : ["grain 16"]);
+  await vi.waitFor(() => {
+    groundTracer?.dispatchEvent({ type: "complete" });
+    expect(news()).toEqual([denoise ? "clean 16" : "grain 16", "done"]);
+  });
+});
+
+test("a shadow that is there first shows with the next picture", async () => {
+  hasGround = true;
+  await start({ samples: 16, denoise: false });
+  groundTracer?.dispatchEvent({ type: "complete" });
+  for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
+  expect(news()).toEqual([]);
+  reach(16);
+  await vi.waitFor(() => expect(news()).toEqual(["grain 16", "done"]));
 });

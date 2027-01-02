@@ -162,10 +162,12 @@ export interface Layers {
 /** Keeps the layers of the picture that shows, and puts them over a color. */
 export function makeComposer(renderer: WebGPURenderer, { width, height, parts: shown }: Subject) {
   const hasClear = shown.some(({ look }) => look.opacity < 1);
-  const empty = pictureOf();
+  // One for each layer. Two that start with the same picture would stay one in the program for the
+  // graphics chip, and then the clean colors count as how much the parts cover.
+  const empty = [pictureOf(), pictureOf(), pictureOf()] as const;
   const [parts, ground] = [pictureOf(width, height), pictureOf()];
 
-  const [samples, clean, cover] = [0, 1, 2].map(() => textureLoad(empty.texture, here));
+  const [samples, clean, cover] = empty.map((none) => textureLoad(none.texture, here));
   const [isClean, hasCover] = [uniform(0), uniform(0)];
   const covered = samples!.a.sub(NOTHING).div(1 - NOTHING);
   const keeper = makeQuad(
@@ -196,8 +198,8 @@ export function makeComposer(renderer: WebGPURenderer, { width, height, parts: s
 
   function put(layers: Layers, into: RenderTarget) {
     samples!.value = layers.samples;
-    clean!.value = layers.clean ?? empty.texture;
-    cover!.value = layers.cover ?? empty.texture;
+    clean!.value = layers.clean ?? empty[1].texture;
+    cover!.value = layers.cover ?? empty[2].texture;
     isClean.value = layers.clean ? 1 : 0;
     hasCover.value = layers.cover ? 1 : 0;
     keeper.draw(into);
@@ -219,7 +221,7 @@ export function makeComposer(renderer: WebGPURenderer, { width, height, parts: s
     dispose() {
       keeper.dispose();
       painter.dispose();
-      for (const each of [parts, ground, empty]) each.dispose();
+      for (const each of [parts, ground, ...empty]) each.dispose();
     },
   };
 }
