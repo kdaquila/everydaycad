@@ -1538,7 +1538,7 @@ Every part has a material, and that alone decides how it looks. These are built 
 | Kind | `part.material` |
 | --- | --- |
 | Painted | `"plain"`, `"matte paint"`, `"glossy paint"`, `"metallic paint"` |
-| Metal | `"steel"`, `"polished steel"`, `"brushed steel"`, `"blackened steel"`, `"galvanized steel"`, `"aluminum"`, `"brushed aluminum"`, `"anodized aluminum"`, `"brass"`, `"aged brass"`, `"copper"`, `"aged copper"`, `"bronze"`, `"cast iron"`, `"nickel"`, `"chrome"`, `"gold"` |
+| Metal | `"steel"`, `"polished steel"`, `"brushed steel"`, `"blackened steel"`, `"galvanized steel"`, `"aluminum"`, `"brushed aluminum"`, `"anodized aluminum"`, `"brass"`, `"machined brass"`, `"aged brass"`, `"copper"`, `"machined copper"`, `"aged copper"`, `"bronze"`, `"cast iron"`, `"nickel"`, `"chrome"`, `"gold"`, `"machined gold"` |
 | Wood | `"spruce"`, `"varnished spruce"`, `"maple"`, `"oiled maple"`, `"varnished maple"`, `"oak"`, `"oiled oak"`, `"varnished oak"`, `"walnut"`, `"oiled walnut"`, `"varnished walnut"` |
 | Plastic | `"matte plastic"`, `"plastic"`, `"glossy plastic"`, `"carbon fiber"` |
 | Acrylic and glass | `"acrylic"`, `"frosted acrylic"`, `"tinted acrylic"`, `"solid acrylic"`, `"glass"` |

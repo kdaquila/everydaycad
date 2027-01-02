@@ -380,7 +380,7 @@ Which way each sketch plane faces, and where its 0, 0 is, is written under `on` 
 The `material` of a part alone decides how it looks. It is one of these, or the `id` of one in the list `materials` of the file:
 
 - Painted: `plain`, `matte paint`, `glossy paint`, `metallic paint`
-- Metal: `steel`, `polished steel`, `brushed steel`, `blackened steel`, `galvanized steel`, `aluminum`, `brushed aluminum`, `anodized aluminum`, `brass`, `aged brass`, `copper`, `aged copper`, `bronze`, `cast iron`, `nickel`, `chrome`, `gold`
+- Metal: `steel`, `polished steel`, `brushed steel`, `blackened steel`, `galvanized steel`, `aluminum`, `brushed aluminum`, `anodized aluminum`, `brass`, `machined brass`, `aged brass`, `copper`, `machined copper`, `aged copper`, `bronze`, `cast iron`, `nickel`, `chrome`, `gold`, `machined gold`
 - Wood: `spruce`, `varnished spruce`, `maple`, `oiled maple`, `varnished maple`, `oak`, `oiled oak`, `varnished oak`, `walnut`, `oiled walnut`, `varnished walnut`
 - Plastic: `matte plastic`, `plastic`, `glossy plastic`, `carbon fiber`
 - Acrylic and glass: `acrylic`, `frosted acrylic`, `tinted acrylic`, `solid acrylic`, `glass`

@@ -23,17 +23,17 @@
     "steel": {
       "group": "Metal",
       "words": "metal satin stainless iron",
-      "look": { "color": "#9da1a7", "roughness": 0.36, "metalness": 1, "opacity": 1 }
+      "look": { "color": "#a6a8ab", "roughness": 0.33, "metalness": 1, "opacity": 1 }
     },
     "polished steel": {
       "group": "Metal",
       "words": "metal shiny smooth stainless mirror",
-      "look": { "color": "#9a9fa6", "roughness": 0.13, "metalness": 1, "opacity": 1 }
+      "look": { "color": "#adadad", "roughness": 0.05, "metalness": 0.99, "opacity": 1 }
     },
     "brushed steel": {
       "group": "Metal",
       "words": "metal satin stainless lines",
-      "look": { "color": "#b9bcbf", "roughness": 0.45, "metalness": 1, "opacity": 1 }
+      "look": { "color": "#a9aaac", "roughness": 0.42, "metalness": 1, "opacity": 1 }
     },
     "blackened steel": {
       "group": "Metal",
@@ -43,17 +43,17 @@
     "galvanized steel": {
       "group": "Metal",
       "words": "metal zinc spangle dull gray",
-      "look": { "color": "#a3acb2", "roughness": 0.62, "metalness": 0.9, "opacity": 1 }
+      "look": { "color": "#969da2", "roughness": 0.52, "metalness": 0.9, "opacity": 1 }
     },
     "aluminum": {
       "group": "Metal",
       "words": "aluminium metal smooth shiny satin",
-      "look": { "color": "#d9dbde", "roughness": 0.25, "metalness": 1, "opacity": 1 }
+      "look": { "color": "#babcbe", "roughness": 0.2, "metalness": 1, "opacity": 1 }
     },
     "brushed aluminum": {
       "group": "Metal",
       "words": "aluminium metal satin lines",
-      "look": { "color": "#dcdee0", "roughness": 0.5, "metalness": 1, "opacity": 1 }
+      "look": { "color": "#b6b8ba", "roughness": 0.42, "metalness": 1, "opacity": 1 }
     },
     "anodized aluminum": {
       "group": "Metal",
@@ -63,102 +63,117 @@
     "brass": {
       "group": "Metal",
       "words": "metal shiny smooth yellow",
-      "look": { "color": "#d6a24a", "roughness": 0.2, "metalness": 1, "opacity": 1 }
+      "look": { "color": "#ab893f", "roughness": 0.05, "metalness": 0.99, "opacity": 1 }
+    },
+    "machined brass": {
+      "group": "Metal",
+      "words": "metal satin turned milled lathe yellow",
+      "look": { "color": "#ab893f", "roughness": 0.3, "metalness": 0.99, "opacity": 1 }
     },
     "aged brass": {
       "group": "Metal",
       "words": "metal antique old patina dull",
-      "look": { "color": "#86703f", "roughness": 0.56, "metalness": 1, "opacity": 1 }
+      "look": { "color": "#75602f", "roughness": 0.5, "metalness": 1, "opacity": 1 }
     },
     "copper": {
       "group": "Metal",
       "words": "metal shiny smooth red",
-      "look": { "color": "#d98a63", "roughness": 0.2, "metalness": 1, "opacity": 1 }
+      "look": { "color": "#d17766", "roughness": 0.05, "metalness": 0.99, "opacity": 1 }
+    },
+    "machined copper": {
+      "group": "Metal",
+      "words": "metal satin turned milled lathe red",
+      "look": { "color": "#d17766", "roughness": 0.3, "metalness": 0.99, "opacity": 1 }
     },
     "aged copper": {
       "group": "Metal",
       "words": "metal antique old patina dull brown",
-      "look": { "color": "#7a4a33", "roughness": 0.56, "metalness": 1, "opacity": 1 }
+      "look": { "color": "#6b3f2d", "roughness": 0.5, "metalness": 1, "opacity": 1 }
     },
     "bronze": {
       "group": "Metal",
       "words": "metal satin brown",
-      "look": { "color": "#9a6b3a", "roughness": 0.32, "metalness": 1, "opacity": 1 }
+      "look": { "color": "#855531", "roughness": 0.28, "metalness": 1, "opacity": 1 }
     },
     "cast iron": {
       "group": "Metal",
       "words": "metal rough dark sand",
-      "look": { "color": "#4c4f53", "roughness": 0.72, "metalness": 0.6, "opacity": 1 }
+      "look": { "color": "#484a4c", "roughness": 0.66, "metalness": 0.6, "opacity": 1 }
     },
     "nickel": {
       "group": "Metal",
       "words": "metal shiny smooth warm plated",
-      "look": { "color": "#c8bda8", "roughness": 0.13, "metalness": 1, "opacity": 1 }
+      "look": { "color": "#b3a996", "roughness": 0.07, "metalness": 1, "opacity": 1 }
     },
     "chrome": {
       "group": "Metal",
       "words": "metal shiny smooth mirror",
-      "look": { "color": "#f0f3f6", "roughness": 0.02, "metalness": 1, "opacity": 1 }
+      "look": { "color": "#bdc1c5", "roughness": 0.02, "metalness": 1, "opacity": 1 }
     },
     "gold": {
       "group": "Metal",
       "words": "metal shiny smooth yellow",
-      "look": { "color": "#ffcb45", "roughness": 0.12, "metalness": 1, "opacity": 1 }
+      "look": { "color": "#cc8c30", "roughness": 0.05, "metalness": 1, "opacity": 1 }
+    },
+    "machined gold": {
+      "group": "Metal",
+      "words": "metal satin turned milled lathe yellow",
+      "look": { "color": "#cc8c30", "roughness": 0.3, "metalness": 1, "opacity": 1 }
     },
     "spruce": {
       "group": "Wood",
       "words": "wood wooden bare matte rough light pale yellow pine fir softwood piano soundboard",
-      "look": { "color": "#ecd6a4", "roughness": 0.85, "metalness": 0, "opacity": 1 }
+      "look": { "color": "#e2bf86", "roughness": 0.85, "metalness": 0, "opacity": 1 }
     },
     "varnished spruce": {
       "group": "Wood",
       "words": "wood wooden varnish lacquer shiny glossy smooth light yellow pine fir softwood piano soundboard",
-      "look": { "color": "#dfae5c", "roughness": 0.5, "metalness": 0, "opacity": 1, "coat": { "amount": 1, "roughness": 0.04 } }
+      "look": { "color": "#cf9344", "roughness": 0.5, "metalness": 0, "opacity": 1, "coat": { "amount": 1, "roughness": 0.04 } }
     },
     "maple": {
       "group": "Wood",
       "words": "wood wooden bare matte rough light pale beech birch",
-      "look": { "color": "#e6c79c", "roughness": 0.85, "metalness": 0, "opacity": 1 }
+      "look": { "color": "#dcb684", "roughness": 0.85, "metalness": 0, "opacity": 1 }
     },
     "oiled maple": {
       "group": "Wood",
       "words": "wood wooden satin oil light pale beech birch",
-      "look": { "color": "#d2a058", "roughness": 0.5, "metalness": 0, "opacity": 1 }
+      "look": { "color": "#c48a43", "roughness": 0.5, "metalness": 0, "opacity": 1 }
     },
     "varnished maple": {
       "group": "Wood",
       "words": "wood wooden varnish lacquer shiny glossy smooth light pale beech birch",
-      "look": { "color": "#cc8a3e", "roughness": 0.5, "metalness": 0, "opacity": 1, "coat": { "amount": 1, "roughness": 0.04 } }
+      "look": { "color": "#b9722c", "roughness": 0.5, "metalness": 0, "opacity": 1, "coat": { "amount": 1, "roughness": 0.04 } }
     },
     "oak": {
       "group": "Wood",
       "words": "wood wooden bare matte rough medium brown ash",
-      "look": { "color": "#c0925a", "roughness": 0.85, "metalness": 0, "opacity": 1 }
+      "look": { "color": "#b07d47", "roughness": 0.85, "metalness": 0, "opacity": 1 }
     },
     "oiled oak": {
       "group": "Wood",
       "words": "wood wooden satin oil medium brown ash",
-      "look": { "color": "#aa7437", "roughness": 0.5, "metalness": 0, "opacity": 1 }
+      "look": { "color": "#955c27", "roughness": 0.5, "metalness": 0, "opacity": 1 }
     },
     "varnished oak": {
       "group": "Wood",
       "words": "wood wooden varnish lacquer shiny glossy smooth medium brown ash",
-      "look": { "color": "#9f6427", "roughness": 0.5, "metalness": 0, "opacity": 1, "coat": { "amount": 1, "roughness": 0.04 } }
+      "look": { "color": "#8a4d1a", "roughness": 0.5, "metalness": 0, "opacity": 1, "coat": { "amount": 1, "roughness": 0.04 } }
     },
     "walnut": {
       "group": "Wood",
       "words": "wood wooden bare matte rough dark brown",
-      "look": { "color": "#6d4a32", "roughness": 0.85, "metalness": 0, "opacity": 1 }
+      "look": { "color": "#573723", "roughness": 0.85, "metalness": 0, "opacity": 1 }
     },
     "oiled walnut": {
       "group": "Wood",
       "words": "wood wooden satin oil dark brown",
-      "look": { "color": "#543420", "roughness": 0.5, "metalness": 0, "opacity": 1 }
+      "look": { "color": "#4a2812", "roughness": 0.5, "metalness": 0, "opacity": 1 }
     },
     "varnished walnut": {
       "group": "Wood",
       "words": "wood wooden varnish lacquer shiny glossy smooth dark brown",
-      "look": { "color": "#472716", "roughness": 0.5, "metalness": 0, "opacity": 1, "coat": { "amount": 1, "roughness": 0.04 } }
+      "look": { "color": "#3f1e0b", "roughness": 0.5, "metalness": 0, "opacity": 1, "coat": { "amount": 1, "roughness": 0.04 } }
     },
     "matte plastic": {
       "group": "Plastic",
@@ -173,7 +188,7 @@
     "glossy plastic": {
       "group": "Plastic",
       "words": "shiny smooth abs",
-      "look": { "color": "#e9b51f", "roughness": 0.12, "metalness": 0, "opacity": 1 }
+      "look": { "color": "#e39212", "roughness": 0.12, "metalness": 0, "opacity": 1 }
     },
     "carbon fiber": {
       "group": "Plastic",
@@ -223,12 +238,12 @@
     "leather": {
       "group": "Cloth and leather",
       "words": "hide skin brown",
-      "look": { "color": "#74432a", "roughness": 0.62, "metalness": 0, "opacity": 1 }
+      "look": { "color": "#5f3119", "roughness": 0.62, "metalness": 0, "opacity": 1 }
     },
     "rubber": {
       "group": "Rubber, stone and ceramic",
       "words": "matte black soft tire",
-      "look": { "color": "#26282a", "roughness": 0.95, "metalness": 0, "opacity": 1 }
+      "look": { "color": "#151617", "roughness": 0.95, "metalness": 0, "opacity": 1 }
     },
     "concrete": {
       "group": "Rubber, stone and ceramic",

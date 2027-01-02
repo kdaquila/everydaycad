@@ -218,11 +218,11 @@ def test_materials_in_a_glb(tmp_path: Path):
     brass = of("a")
     assert brass["name"] == "brass"
     assert brass["extras"] == {"material": "brass"}
-    # glTF wants colors by amount of light: 214, 162 and 74 of 255 on a screen.
+    # glTF wants colors by amount of light: 171, 137 and 63 of 255 on a screen.
     assert brass["pbrMetallicRoughness"] == {
-        "baseColorFactor": [0.6724, 0.3613, 0.0685, 1],
-        "metallicFactor": 1,
-        "roughnessFactor": 0.2,
+        "baseColorFactor": [0.4072, 0.2502, 0.0497, 1],
+        "metallicFactor": 0.99,
+        "roughnessFactor": 0.05,
     }
     assert "alphaMode" not in brass
     assert of("b") is brass  # one for both
@@ -239,3 +239,10 @@ def test_materials_in_a_glb(tmp_path: Path):
     assert len(glb.json["materials"]) == 4
     assert glb.parts["a"]["extras"] == {"part": "a", "material": "brass"}
     assert glb.parts["e"]["extras"] == {"part": "e"}
+
+
+@pytest.mark.parametrize("metal", ["brass", "copper", "gold"])
+def test_a_machined_metal_is_the_same_metal_but_duller(metal: str):
+    polished, machined = (KNOWN[name].look for name in (metal, f"machined {metal}"))
+    assert machined == replace(polished, roughness=machined.roughness)
+    assert polished.roughness < 0.1 < machined.roughness < 0.4

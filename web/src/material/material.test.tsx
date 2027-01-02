@@ -182,6 +182,8 @@ test("a search finds materials by name, kind and look, and Enter picks the first
   expect(listed()["Painted"]).toEqual(["Metallic paint"]);
   expect(listed()["Metal"]).toContain("Chrome");
   expect(listed()["Metal"]).not.toContain("Cast iron");
+  type("turned");
+  expect(listed()).toEqual({ Metal: ["Machined brass", "Machined copper", "Machined gold"] });
   type("red"); // One of your own, by its name.
   expect(listed()).toMatchObject({ Custom: ["Red plastic"] });
   type("nothing like it");
@@ -649,11 +651,13 @@ test("a part and a copy that follows another one have the same material", () => 
 test("dark parts are known", () => {
   const DARK = [
     "blackened steel",
+    "walnut",
     "oiled walnut",
     "varnished walnut",
     "plastic",
     "carbon fiber",
     "velvet",
+    "leather",
     "rubber",
   ];
   expect(BUILT_IN.filter((material) => isDark(lookOf(null, material).shaded))).toEqual(DARK);
