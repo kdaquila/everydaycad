@@ -22,7 +22,6 @@ import { Said } from "@/pieces/Said";
 
 import {
   canTurnRound,
-  hasTarget,
   madeBefore,
   NAMES,
   type OperationDraft,
@@ -33,7 +32,7 @@ import {
 } from "./choices";
 import { isAboutShape, problemNow, useLook } from "./look";
 import { choose, chooseGoes, chooseOperation, chooseSketch, closeExtrude } from "./mode";
-import { type Draft, type Goes, useExtrude } from "./state";
+import { type Draft, type Goes, hasTarget, useExtrude } from "./state";
 import { Targets } from "./Targets";
 import { Widths } from "./Widths";
 import { whyNotWidths } from "./tapering";

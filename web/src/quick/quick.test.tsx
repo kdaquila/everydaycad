@@ -12,6 +12,7 @@ import { usePreview } from "@/model/preview";
 import { useLastClick } from "@/model/lastClick";
 import { select, useSelection } from "@/model/selection";
 import { solidForTest } from "@/model/solidForTest";
+import { visibleSolids } from "@/section/shown";
 import type { Problem } from "@/server/messages";
 import type { Solid, Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
@@ -145,6 +146,7 @@ function from(...items: string[]) {
   const begin = startOfPath(items.map((item) => ({ on: `route/${item}` })));
   return typeof begin === "string" ? begin : begin.by;
 }
+const seen = () => visibleSolids().map(({ id }) => id);
 const settle = () => act(() => new Promise((done) => setTimeout(done, 0)));
 
 /** Where a place is in the window. */
@@ -732,6 +734,38 @@ test("a pipe goes along the lines that are clicked, from a plane that follows th
   act(() => void undo());
   act(() => void undo());
   expect(openFile()).toEqual(withRoute);
+});
+
+test("a hidden part stays hidden while a pipe makes a new part, also once that is saved", async () => {
+  act(() => open(withRoute, [cube()]));
+  useHiding.setState({ hidden: new Set(["plate"]) });
+  start("quickPipe");
+  expect(seen()).toEqual([]);
+  const pipe = { ...solidForTest("part-1"), id: "part-1" };
+  answer = solidsWith([], [cube(), pipe]);
+  fireEvent.click(view(), { ...pixelOf(new Vector3(-30, 0, 10)), detail: 1 });
+  expect(draft()).toMatchObject({ operation: "new", part: "plate" });
+  await settle();
+  expect(seen()).toEqual(["part-1"]);
+  fireEvent.click(button("Add"));
+  expect(seen()).toContain("plate");
+  fireEvent.click(button("New part"));
+  await waitFor(() => expect(openFile()!.documents[0]!.parts).toHaveLength(2));
+  expect(seen()).toEqual(["part-1"]);
+  // Also if the file still has what it added before.
+  fireEvent.click(button("Add"));
+  await waitFor(() => expect(openFile()!.documents[0]!.parts).toHaveLength(1));
+  expect(seen()).toContain("plate");
+  fireEvent.click(button("New part"));
+  expect(openFile()!.documents[0]!.parts).toHaveLength(1);
+  expect(seen()).not.toContain("plate");
+  await waitFor(() => expect(openFile()!.documents[0]!.parts).toHaveLength(2));
+  // With all bodies off, what is being made still shows.
+  useHiding.setState({ hidden: new Set(), off: new Set(["bodies"]) });
+  expect(seen()).toEqual(["part-1"]);
+  press("Enter");
+  expect(isQuick()).toBe(false);
+  expect(seen()).toEqual([]);
 });
 
 test("a pipe along an edge is added to its part", () => {
