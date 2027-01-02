@@ -4,22 +4,12 @@ import { type CommandId, commandOf, runCommand } from "@/commands/commands";
 import { Button } from "@/components/ui/button";
 import { Choices } from "@/pieces/Choices";
 import { Icon } from "@/pieces/Icon";
-import { SelectField } from "@/pieces/fields";
 import { Tip } from "@/pieces/Tip";
 import { useRender } from "@/render/state";
-import type { Light } from "@/view/looks";
 import { useView } from "@/view/view";
 
 import { useCommandState } from "./useCommandState";
 import { Setting, ViewBarMenu } from "./viewBarParts";
-
-const LIGHTS: [Light, string][] = [
-  ["studio", "Studio"],
-  ["workshop", "Workshop"],
-  ["outdoors", "Outdoors"],
-  ["lightBox", "Light box"],
-  ["whiteLightBox", "Light box, pure white"],
-];
 
 const row =
   "grid min-h-control grid-cols-[98px_minmax(0,1fr)] items-center gap-2 aria-disabled:text-unavailable";
@@ -164,37 +154,16 @@ function Transparency() {
   );
 }
 
-function LightField() {
-  const light = useView((view) => view.light);
-  const { whyNot } = useCommandState(commandOf(light));
-  return (
-    <Setting name="Light" whyNot={whyNot}>
-      <div className="aria-disabled:[&_span]:text-unavailable [&_label]:grid-cols-[98px_minmax(0,1fr)]">
-        <SelectField
-          label="Light"
-          value={light}
-          options={LIGHTS}
-          isDisabled={Boolean(whyNot)}
-          onChange={(value) => {
-            const chosen = LIGHTS.find(([each]) => each === value);
-            if (chosen) runCommand(commandOf(chosen[0]));
-          }}
-        />
-      </div>
-    </Setting>
-  );
-}
-
 function LightAngle() {
   const angle = useView((view) => view.lightAngle);
-  const { whyNot } = useCommandState(commandOf("studio"));
+  const { isOn: isRealistic } = useCommandState(commandOf("realistic"));
   return (
     <Slider
       name="Light angle"
       value={angle}
       max={360}
       unit="°"
-      whyNot={whyNot}
+      whyNot={isRealistic ? undefined : "Turn on Realistic first."}
       onChange={(lightAngle) => useView.setState({ lightAngle })}
     />
   );
@@ -254,7 +223,6 @@ export function DisplayMenu() {
               ["realistic", "Realistic", "realistic"],
             ]}
           />
-          <LightField />
           <LightAngle />
           <Transparency />
           {canRender && (

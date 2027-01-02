@@ -1,7 +1,7 @@
 import { Color, Vector3 } from "three";
 import { expect, test } from "vite-plus/test";
 
-import { lightForWhite, WHITE_POINT, filmic, lightBox } from "./lightBox";
+import { FILMIC, filmic, lightBox, lightForWhite } from "./lightBox";
 import { axes } from "./orbit";
 
 const poseOf = (yaw: number, pitch: number) =>
@@ -39,18 +39,38 @@ test.each([
   [3.27, 0.8771],
 ])("Filmic shows %f doublings as Blender does", (stops, shown) => {
   const light = (0.18 * 2 ** stops) / 2; // The light box is made twice as bright.
-  const { r } = filmic(new Color(light, light, light)).convertLinearToSRGB();
+  const { r } = filmic(new Color(light, light, light), 1).convertLinearToSRGB();
   expect(Math.abs(r - shown)).toBeLessThan(0.004);
 });
 
-test("the brighter one makes the ground just white, and no color shifts", () => {
-  const white = WHITE_POINT.whiteLightBox;
-  const light = lightForWhite(white);
-  expect(filmic(new Color(light, light, light), white).r).toBeCloseTo(1);
-  expect(filmic(new Color(light, light, light).multiplyScalar(0.9), white).r).toBeLessThan(1);
+test("a white sheet comes out just white, and no color shifts", () => {
+  const light = lightForWhite();
+  expect(filmic(new Color(light, light, light)).r).toBeCloseTo(1);
+  expect(filmic(new Color(light, light, light).multiplyScalar(0.9)).r).toBeLessThan(1);
 
   const brass = new Color(0.4, 0.25, 0.04);
-  const [plain, brighter] = [filmic(brass), filmic(brass, white)];
+  const [plain, brighter] = [filmic(brass, 1), filmic(brass)];
   for (const part of ["r", "g", "b"] as const)
-    expect(brighter[part] / plain[part]).toBeCloseTo(white);
+    expect(brighter[part] / plain[part]).toBeCloseTo(FILMIC.brighter);
+});
+
+/** The same numbers are in `test_looks.py`. */
+test("pictures from Python have the same light", () => {
+  const back = new Vector3(0.7001, 0.3825, 0.6029).normalize();
+  const right = new Vector3(-back.y, back.x, 0).normalize();
+  const { from } = lightBox({ right, up: back.clone().cross(right), back });
+  const ways = [
+    [0, 0, 1],
+    [1, 0, 0],
+    [0, 1, 0],
+    [-1, 0, 0],
+    [0, -1, 0],
+    [0, 0, -1],
+  ];
+  const there = [0.9119, 0, 0.5871, 0.5885, 0.9615, 0.8795];
+  ways.forEach((way, at) => expect(from(new Vector3().fromArray(way))).toBeCloseTo(there[at]!, 3));
+  const shown = [0.02, 0.18, 0.5, 1].map(
+    (light) => filmic(new Color(light, light, light)).convertLinearToSRGB().r,
+  );
+  [0.2756, 0.7135, 0.9069, 1].forEach((each, at) => expect(shown[at]).toBeCloseTo(each, 3));
 });

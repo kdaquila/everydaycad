@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 
-import { commandOf, runCommand, whyNotRun } from "@/commands/commands";
+import { commandOf, runCommand } from "@/commands/commands";
 import { areAxesShown, isKindShown } from "@/hiding/mode";
 import { useHiding } from "@/hiding/state";
 import { useRender } from "@/render/state";
@@ -118,27 +118,23 @@ test("Display works with only the keyboard, and stays open", async () => {
     "Edge strength",
     "Simple",
     "Realistic",
-    "Light",
     "Light angle",
     "Transparency",
     "Take snapshot",
   ]);
   // Pressing what is chosen already changes nothing.
   expect(useView.getState()).toMatchObject({ edges: true, shading: "realistic" });
-  await user.selectOptions(within(display).getByRole("combobox", { name: "Light" }), "Workshop");
   await user.click(within(display).getByRole("button", { name: "Off" }));
-  expect(useView.getState()).toMatchObject({ edges: false, light: "workshop" });
+  expect(useView.getState()).toMatchObject({ edges: false });
   expect(display.isConnected).toBe(true);
 });
 
 test("what has no use for now is grey, and says what it needs", async () => {
   const display = within(await openMenu("Display"));
-  const light = () => display.getByRole("combobox", { name: "Light" });
+  const light = () => display.getByRole("slider", { name: "Light angle" });
   const strength = () => display.getByRole("slider", { name: "Edge strength" });
   expect(light()).toHaveProperty("disabled", true);
-  // For the light and its angle.
-  expect(display.getAllByText("Turn on Realistic first.")).toHaveLength(2);
-  expect(whyNotRun(commandOf("workshop"))).toBe("Turn on Realistic first.");
+  expect(display.getByText("Turn on Realistic first.")).toBeTruthy();
   await user.click(display.getByRole("button", { name: "Realistic" }));
   expect(light()).toHaveProperty("disabled", false);
 
@@ -245,7 +241,7 @@ test("a snapshot locks the view, and both menus with it", async () => {
     render: { stage: "done", samples: 16, shown: 16, picture, parts: [] },
   });
   const display = within(await openMenu("Display"));
-  expect(display.getByRole("combobox", { name: "Light" })).toHaveProperty("disabled", true);
+  expect(display.getByRole("slider", { name: "Light angle" })).toHaveProperty("disabled", true);
   for (const slider of display.getAllByRole("slider"))
     expect(slider).toHaveProperty("disabled", true);
   for (const button of display.getAllByRole("button"))

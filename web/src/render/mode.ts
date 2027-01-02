@@ -137,17 +137,18 @@ function subjectOf(parts: VisiblePart[], size: Size) {
       solid,
       look: { ...look, opacity: look.opacity * (1 - view.transparency) },
     })),
-    light: view.light,
     lightAngle: view.lightAngle,
     // The view shows more than the picture of a camera, and then a render is only of the picture.
     pose: view.frame === undefined ? view.pose : widened(view.pose, 1),
     isOrthographic: isOrthographic(view),
     around,
-    background: themeColor("view"),
     ...sizeOf(size, view.frame),
   };
   return subject;
 }
+
+/** The gray of the 3D view, unless another color was chosen. */
+export const backgroundOf = (chosen: string | undefined) => chosen ?? themeColor("view");
 
 /** Starts on the picture, once the view knows its size in pixels. Gives back how to end it. */
 export function trace(size: Size) {
@@ -173,10 +174,10 @@ export function trace(size: Size) {
     const { startTracing } = await import("./tracer");
     const subject = subjectOf(parts, size);
     if (isOver || !subject) return;
-    const { samples, denoise } = get();
+    const { samples, denoise, background } = get();
     mine = await startTracing(
       subject,
-      { samples, denoise },
+      { samples, denoise, background: backgroundOf(background) },
       {
         onProgress: (stage, soFar) => {
           const isStopping = get().render?.stage.startsWith("stop");
@@ -213,6 +214,7 @@ export function trace(size: Size) {
       // Something else may have been chosen while it was getting ready.
       const now = get();
       if (now.samples !== samples || now.denoise !== denoise) mine.aim(now);
+      if (now.background !== background) mine.paint(backgroundOf(now.background));
     }
   }
   start().catch(fail);
@@ -257,6 +259,12 @@ export function choose(chosen: { samples: number } | { denoise: boolean }) {
   if (stoppedAt === undefined) goOn();
   // It stays stopped, and more samples wait for "Go on".
   else if ("denoise" in chosen) tracing?.aim({ samples: stoppedAt, denoise: chosen.denoise });
+}
+
+/** The color behind the parts. It shows at once, as nothing is rendered again for it. */
+export function chooseBackground(background: string | undefined) {
+  set({ background });
+  tracing?.paint(backgroundOf(background));
 }
 
 /** Asks for a name and a folder for what shows now. It can go on getting better meanwhile. */

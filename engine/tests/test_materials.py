@@ -168,11 +168,7 @@ def test_a_picture_is_shaded_unless_it_is_to_be_realistic(tmp_path: Path):
         path = model.picture(tmp_path / "a.png", size=(80, 60), **how)
         return path.read_bytes()
 
-    shaded, realistic = picture(), picture(realistic=True)
-    assert shaded != realistic
-    assert picture(realistic=True, light="studio") == realistic
-    assert picture(light="outdoors") == picture(realistic=True, light="outdoors")
-    assert picture(light="outdoors") != realistic
+    assert picture() == picture(realistic=False) != picture(realistic=True)
 
 
 # In the file

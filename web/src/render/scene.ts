@@ -1,13 +1,11 @@
 import {
   BufferAttribute,
   BufferGeometry,
-  Color,
   DataTexture,
   DoubleSide,
   EquirectangularReflectionMapping,
   FloatType,
   LinearFilter,
-  LinearSRGBColorSpace,
   Matrix4,
   Mesh,
   MeshPhysicalMaterial,
@@ -24,30 +22,24 @@ import { ExpressionNode, MeshPhysicalNodeMaterial } from "three/webgpu";
 import { type Solid, threadStart } from "@/server/shapes";
 import { place } from "@/view/Camera";
 import type { Look } from "@/state/materials";
-import { lightForWhite, WHITE_POINT } from "@/view/lightBox";
-import { isBox, type Light } from "@/view/looks";
+import { lightForWhite } from "@/view/lightBox";
 import { axes, type Pose } from "@/view/orbit";
 import { layersOf, linear } from "@/view/realMaterial";
 import type { measure } from "@/view/RealLights";
 import { loadThread, onThread, type ThreadPictures } from "@/view/threadPictures";
 import { closeFaces, deepGrooves, type RoundThread, threadsOn } from "@/view/threadGrooves";
 
-import { clearFor, lightFor, pictureOfLightBox, pictureOfRoom } from "./room";
+import { pictureOfRoom } from "./room";
 
 /** All that a render needs to know. Nothing in it changes while it is being made. */
 export interface Subject {
   parts: { solid: Solid; look: Look }[];
-  light: Light;
-  /** How far that is turned around the vertical axis, in degrees. */
+  /** How far the lamps are turned around the vertical axis, in degrees. */
   lightAngle: number;
   pose: Pose;
   isOrthographic: boolean;
   /** The ball around all parts, and how low they go. */
   around: NonNullable<ReturnType<typeof measure>>;
-  /** The color behind the parts, as written for a screen. */
-  background: string;
-  /** Without it, the parts float in the light box. */
-  hasSheet?: boolean;
   width: number;
   height: number;
 }
@@ -151,68 +143,48 @@ function tangentsOf(
 }
 
 /**
- * The ground, which only the camera sees, also through clear parts. A part would mirror it, and shiny
- * metal shows little else, so its upright sides would come out nearly black. They mirror the room
- * instead, as in the 3D view. Light passes through it from below, for the same reason.
+ * 1 for what the camera looks at itself, and 0 for light on its way. three.js has nodes for where a ray
+ * hits, and back along it, but the tracer 0.0.31 loses the functions behind them with three.js 0.188.
+ * So these are the names that it uses itself.
  */
-function groundOf(
-  color: Color,
-  camera: PerspectiveCamera | OrthographicCamera,
-  pose: Pose,
-  shape: BufferGeometry = new PlaneGeometry(),
-) {
-  const surface = new MeshPhysicalNodeMaterial({
-    color,
-    roughness: 1,
-    metalness: 0,
-    specularIntensity: 0,
-    // Light goes by this, so for that it is hardly there. With 0 the tracer would leave it out.
-    // What a ray sees goes by `opacityNode`.
-    transparent: true,
-    opacity: 1e-3,
-  });
-  // Where a ray hits, and back along it. three.js has nodes for that, but the tracer 0.0.31 loses the
-  // functions behind them with three.js 0.188. So these are the names that it uses itself.
+function seenByCamera(camera: PerspectiveCamera | OrthographicCamera, pose: Pose) {
   const hit = "graphVertexData.position.xyz";
   const [toward, from] = [axes(pose).back, camera.position].map(
     ({ x, y, z }) => `vec3f(${[x, y, z].map((part) => part.toExponential()).join(", ")})`,
   );
   const toCamera = camera instanceof OrthographicCamera ? toward : `normalize(${from} - ${hit})`;
-  const isSeen = `select(0.0, 1.0, distance(graphView, ${toCamera}) < 1e-3)`;
-  Object.assign(surface, { opacityNode: new ExpressionNode(isSeen, "float") });
-  return new Mesh(shape, surface);
+  return `step(distance(graphView, ${toCamera}), 1e-3)`;
 }
 
-/** How much light the sheet gives back. */
-const SHEET = 0.8;
-
 /**
- * The white sheet of the light box. It lies under the parts and curves up behind them. Sizes are in
- * radii of the ball around the parts, x is away from the camera, and y is to its left.
+ * The ground. It has a scene of its own, as it is only there for its shadow, and that has to be known
+ * behind the parts as well. Parts never mirror it: shiny metal shows little else, so its upright sides
+ * would come out nearly black.
  */
-function sheetShape() {
-  const [STEPS, BEND, CURVE, FAR] = [32, 3, 4, 200];
-  const rows = [
-    [-FAR, 0, 0],
-    ...Array.from({ length: STEPS + 1 }, (_, step) => {
-      const turned = (step / STEPS) * (Math.PI / 2);
-      return [BEND + CURVE * Math.sin(turned), CURVE * (1 - Math.cos(turned)), turned];
-    }),
-    [BEND + CURVE, FAR, Math.PI / 2],
-  ];
-  const [positions, normals, triangles]: number[][] = [[], [], []];
-  rows.forEach(([away, up, turned], row) => {
-    for (const side of [-FAR, FAR]) {
-      positions!.push(away!, side, up!);
-      normals!.push(-Math.sin(turned!), 0, Math.cos(turned!));
-    }
-    const at = row * 2;
-    if (row) triangles!.push(at - 2, at, at - 1, at - 1, at, at + 1);
+function groundOf(given: number) {
+  // A little more than just white, so that no grain shows where there is no shadow.
+  const white = (1.05 * lightForWhite() * Math.PI) / given;
+  const surface = new MeshPhysicalMaterial({ roughness: 1, metalness: 0, specularIntensity: 0 });
+  surface.color.setRGB(white, white, white);
+  return new Mesh(new PlaneGeometry(), surface);
+}
+
+/** What a part is like for the ground: it keeps light away and gives some back, but the camera doesn't see it. */
+function unseen(look: Look, isSeen: string) {
+  const surface = new MeshPhysicalNodeMaterial({
+    color: linear(look.color),
+    roughness: look.roughness,
+    metalness: look.metalness,
+    side: DoubleSide,
+    // Shadows go by this, and what a ray sees goes by `opacityNode`.
+    transparent: true,
+    opacity: look.opacity,
   });
-  return new BufferGeometry()
-    .setAttribute("position", new BufferAttribute(new Float32Array(positions!), 3))
-    .setAttribute("normal", new BufferAttribute(new Float32Array(normals!), 3))
-    .setIndex(triangles!);
+  const opacity = new ExpressionNode(
+    `((1.0 - ${isSeen}) * ${look.opacity.toExponential()})`,
+    "float",
+  );
+  return Object.assign(surface, { opacityNode: opacity });
 }
 
 function cameraOf({ pose, isOrthographic, around, width, height }: Subject) {
@@ -233,20 +205,6 @@ function cameraOf({ pose, isOrthographic, around, width, height }: Subject) {
 export const threadFor = async ({ parts }: Subject) =>
   parts.some(({ solid }) => solid.turns) ? await loadThread() : undefined;
 
-/** The look that a clear part needs in a render, to come out as in the 3D view. */
-function seenThrough(look: Look, onGround: Color, behind: Color): Look {
-  const given = onGround.clone().multiplyScalar(1 / Math.PI);
-  const { opacity, light } = clearFor(look.opacity, linear(look.color).multiply(given), behind);
-  const color = new Color(
-    Math.min(light.r / given.r, 1),
-    Math.min(light.g / given.g, 1),
-    Math.min(light.b / given.b, 1),
-  );
-  // As `linear` reads it.
-  const hex = color.convertLinearToSRGB().getHexString(LinearSRGBColorSpace);
-  return { ...look, opacity, color: `#${hex}` };
-}
-
 /** A picture of what there is to see all round. */
 function allRound(picture: Float32Array<ArrayBuffer>, width: number, height: number) {
   const room = new DataTexture(picture, width, height, RGBAFormat, FloatType);
@@ -257,28 +215,32 @@ function allRound(picture: Float32Array<ArrayBuffer>, width: number, height: num
   return room;
 }
 
-/** A scene of its own, as the 3D view changes its shaders and mixes colors in its own way. */
-export function makeScene(subject: Subject, thread?: ThreadPictures) {
-  const { parts, light, lightAngle, around, background } = subject;
-  const scene = new Scene();
+/**
+ * Scenes of their own, as the 3D view changes its shaders and mixes colors in its own way: the parts
+ * with nothing behind them, and the ground with their shadow. From below there is no ground, as it would
+ * be in the way.
+ */
+export function makeScenes(subject: Subject, thread?: ThreadPictures) {
+  const { parts, lightAngle, around, pose } = subject;
   const camera = cameraOf(subject);
-  const behind = lightFor(linear(background));
-  let onGround: Color | undefined;
-  let sheetWhite = SHEET;
-  if (isBox(light)) {
-    const box = pictureOfLightBox(axes(subject.pose), lightAngle);
-    const { all, walls, width, height } = box;
-    // A little more than needed, so that no grain shows in the white.
-    if (light === "whiteLightBox")
-      sheetWhite = (1.05 * lightForWhite(WHITE_POINT[light]) * Math.PI) / box.onGround;
-    scene.environment = allRound(all, width, height);
-    scene.background = allRound(walls, width, height);
-  } else {
-    const room = pictureOfRoom(light, lightAngle);
-    onGround = room.onGround;
-    scene.environment = allRound(room.picture, room.width, room.height);
-    scene.background = behind;
+  const { picture, width, height, onGround } = pictureOfRoom(axes(pose), lightAngle);
+  const scene = new Scene();
+  scene.environment = allRound(picture, width, height);
+
+  const floor = around.floor - around.radius * 0.002;
+  const isFromAbove = subject.isOrthographic
+    ? axes(pose).back.z > -1e-6
+    : camera.position.z > floor;
+  const ground = isFromAbove ? new Scene() : undefined;
+  if (ground) {
+    // Its own one, as its tracer is gone before the other one is done.
+    ground.environment = allRound(picture, width, height);
+    const mesh = groundOf(onGround);
+    mesh.position.set(around.center.x, around.center.y, floor);
+    mesh.scale.setScalar(around.radius * 400);
+    ground.add(mesh);
   }
+  const isSeen = seenByCamera(camera, pose);
 
   // Threads that are the same share their grooves. The tracer sorts those as well, so they aren't the ones of the 3D view.
   const made = new Map<string, BufferGeometry>();
@@ -289,45 +251,23 @@ export function makeScene(subject: Subject, thread?: ThreadPictures) {
   };
   for (const { solid, look } of parts) {
     if (!solid.triangles.length) continue;
+    const forGround = ground && unseen(look, isSeen);
+    const add = (shape: BufferGeometry, surface: MeshPhysicalMaterial, moved?: Matrix4) => {
+      const mesh = new Mesh(shape, surface);
+      if (moved) mesh.applyMatrix4(moved);
+      scene.add(mesh);
+      if (!ground) return;
+      const copy = new Mesh(shape, forGround);
+      if (moved) copy.applyMatrix4(moved);
+      ground.add(copy);
+    };
     const grooved = closeFaces(solid, new Matrix4(), camera, subject.height);
     const { smooth, threaded } = shapesOf(solid, grooved);
-    const seen = look.opacity < 1 && onGround ? seenThrough(look, onGround, behind) : look;
-    if (smooth) scene.add(new Mesh(smooth, surfaceOf(seen)));
-    if (threaded) scene.add(new Mesh(threaded, surfaceOf(seen, thread)));
+    if (smooth) add(smooth, surfaceOf(look));
+    if (threaded) add(threaded, surfaceOf(look, thread));
     const threads = threadsOn(solid, grooved);
-    const surface = threads.length ? surfaceOf(seen, { shade: thread?.shade }) : undefined;
-    for (const each of threads) {
-      const mesh = new Mesh(grooves(each), surface);
-      mesh.applyMatrix4(each.matrix);
-      scene.add(mesh);
-    }
+    const surface = threads.length ? surfaceOf(look, { shade: thread?.shade }) : undefined;
+    for (const each of threads) add(grooves(each), surface!, each.matrix);
   }
-
-  // The tracer can't draw only a shadow. So the ground is real, in the color that comes out as the
-  // background, and only its shadows can be seen. From below it would be in the way.
-  const floor = around.floor - around.radius * 0.002;
-  const isFromAbove = subject.isOrthographic
-    ? axes(subject.pose).back.z > -1e-6
-    : camera.position.z > floor;
-  if (isFromAbove && !onGround && subject.hasSheet !== false) {
-    const sheet = groundOf(
-      new Color(sheetWhite, sheetWhite, sheetWhite),
-      camera,
-      subject.pose,
-      sheetShape(),
-    );
-    sheet.position.set(around.center.x, around.center.y, floor);
-    const { right } = axes(subject.pose);
-    sheet.rotation.z = Math.atan2(right.x, -right.y);
-    sheet.scale.setScalar(around.radius);
-    scene.add(sheet);
-  } else if (isFromAbove && onGround) {
-    const { r, g, b } = behind.clone().multiplyScalar(Math.PI);
-    const color = new Color(r / onGround.r, g / onGround.g, b / onGround.b);
-    const ground = groundOf(color, camera, subject.pose);
-    ground.position.set(around.center.x, around.center.y, floor);
-    ground.scale.setScalar(around.radius * 400);
-    scene.add(ground);
-  }
-  return { scene, camera };
+  return { scene, ground, camera };
 }

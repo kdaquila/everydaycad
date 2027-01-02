@@ -1,23 +1,13 @@
 import { loadDenoiser } from "oidn-webgpu";
-import { CustomToneMapping, LinearSRGBColorSpace } from "three";
-import {
-  acesFilmicToneMapping,
-  log2,
-  max,
-  sRGBTransferEOTF,
-  sRGBTransferOETF,
-  vec3,
-} from "three/tsl";
-import { type Node, WebGPURenderer } from "three/webgpu";
+import { LinearSRGBColorSpace, NoToneMapping, type Texture } from "three";
+import { type Camera, type Scene, WebGPURenderer } from "three/webgpu";
 import { type SampleCounts, WebGPUPathTracer } from "three-gpu-pathtracer/webgpu";
 import { GenerateMeshBVHWorker } from "three-mesh-bvh/worker";
 
-import { FILMIC, WHITE_POINT } from "@/view/lightBox";
-import { exposure, isBox } from "@/view/looks";
-
+import { makeComposer, NOTHING, pictureOf } from "./compose";
 import { Denoiser } from "./guides";
 import { keepGoing } from "./pace";
-import { makeScene, type Subject, threadFor } from "./scene";
+import { makeScenes, type Subject, threadFor } from "./scene";
 
 /* The libraries for renders are big, so only `mode.ts` loads this file, for the first render. */
 
@@ -32,11 +22,20 @@ const TURN = 30;
 const BOUNCES = 32;
 /** While the samples come in, there is a new picture after each one, but not before this many milliseconds. */
 const EVERY = 250;
+/**
+ * The shadow on the ground is soft, so it needs fewer pixels and samples than the parts. This is how
+ * many it gets for each pixel of the picture along a side.
+ */
+const GROUND_SCALE = 0.5;
+const GROUND_SAMPLES = 32;
 
 export interface Wanted {
   samples: number;
   denoise: boolean;
 }
+
+/** As written for a screen. */
+type Background = string;
 
 /** What a render tells while it is being made. */
 export interface Listener {
@@ -53,27 +52,12 @@ export interface Listener {
 export interface Tracing {
   /** Goes on with these. What is there already counts. */
   aim: (wanted: Wanted) => void;
+  /** Puts what shows over another color, at once. */
+  paint: (background: Background) => void;
   end: () => void;
 }
 
-/** `filmic` of `lightBox.ts`, for the graphics chip. What comes out is as written for a screen. */
-function filmicToneMapping(light: Node, bright: Node, white: number) {
-  // The types of three.js don't say what these two are.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  const lit = (light as Node<"vec3">).mul(bright as Node<"float">);
-  const stops = log2(max(lit.div(0.18), 1e-10));
-  const at = stops.sub(FILMIC.middle).div(FILMIC.half).clamp(-1, 1);
-  const shown = FILMIC.powers.reduceRight<Node<"vec3">>(
-    (sum, power) => sum.mul(at).add(power),
-    vec3(0),
-  );
-  // The types lose what these give back.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  const linear = sRGBTransferEOTF(shown.clamp(0, 1)) as Node<"vec3">;
-  return sRGBTransferOETF(linear.mul(white).clamp(0, 1));
-}
-
-async function makeRenderer({ width, height, light: preset }: Subject) {
+async function makeRenderer({ width, height }: Subject) {
   const adapter = await navigator.gpu.requestAdapter();
   if (!adapter) throw new Error("The browser doesn't offer a graphics chip.");
   const { maxBufferSize, maxStorageBufferBindingSize } = adapter.limits;
@@ -85,18 +69,11 @@ async function makeRenderer({ width, height, light: preset }: Subject) {
   await renderer.init();
   renderer.setPixelRatio(1);
   renderer.setSize(width, height, false);
-  // As in `realMaterial`, light is turned into colors for the screen here, for the whole picture.
-  // The renderer would leave out the second step, as the 3D view switches it off for the page.
-  renderer.library.addToneMapping(
-    (light, bright) =>
-      isBox(preset)
-        ? filmicToneMapping(light, bright, WHITE_POINT[preset])
-        : sRGBTransferOETF(acesFilmicToneMapping(light, bright)),
-    CustomToneMapping,
-  );
-  renderer.toneMapping = CustomToneMapping;
+  // `compose.ts` turns light into colors for the screen.
+  renderer.toneMapping = NoToneMapping;
   renderer.outputColorSpace = LinearSRGBColorSpace;
-  renderer.toneMappingExposure = isBox(preset) ? FILMIC.exposure : exposure;
+  // The tracer takes this for what is behind the parts.
+  renderer.setClearColor(0x000000, NOTHING);
   return renderer;
 }
 
@@ -107,24 +84,110 @@ function queueOf(renderer: WebGPURenderer) {
   return device.queue;
 }
 
-export async function startTracing(
-  subject: Subject,
-  first: Wanted,
-  { onProgress, onPicture, onDone, onProblem }: Listener,
-): Promise<Tracing> {
-  const [renderer, thread] = await Promise.all([makeRenderer(subject), threadFor(subject)]);
-  const queue = queueOf(renderer);
-  const tracer = new WebGPUPathTracer(renderer);
-  const denoiser = new Denoiser({
+const makeDenoiser = () =>
+  new Denoiser({
     initUNetFromURL: (url: string, { device }: { device: GPUDevice }) =>
       loadDenoiser(url, { device, hdr: true }),
     auxWeightsUrl: WEIGHTS,
   });
-  const { scene, camera } = makeScene(subject, thread);
+
+function makeTracer(renderer: WebGPURenderer, denoiser: Denoiser, samples: number) {
+  const tracer = new WebGPUPathTracer(renderer);
+  tracer.setBVHWorker(GenerateMeshBVHWorker);
+  tracer.commonAttributes = ["normal"];
+  tracer.dynamicLowRes = false;
+  tracer.renderToCanvas = false; // `show` does that, so that nobody sees half of a picture.
+  tracer.targetFrameTime = TURN;
+  tracer.maxBounces = BOUNCES;
+  tracer.setDenoiser(denoiser);
+  tracer.maxSamples = samples;
+  return tracer;
+}
+
+/** A tracer may still be reading a count from the graphics chip, and would complain if that went away.
+ * One more count is only there after those before it. */
+const whenIdle = (tracer: WebGPUPathTracer) =>
+  tracer.getSampleCountsAsync().then(
+    () => {},
+    () => {},
+  );
+
+/** The light on the ground, for the shadow. It has no grain, also in a picture that does. */
+function traceGround(
+  renderer: WebGPURenderer,
+  scene: Scene,
+  camera: Camera,
+  composer: ReturnType<typeof makeComposer>,
+) {
+  const denoiser = makeDenoiser();
+  const tracer = makeTracer(renderer, denoiser, GROUND_SAMPLES);
+  tracer.renderScale = GROUND_SCALE;
+  // The camera looks through every surface of the parts.
+  tracer.maxTransparentBounces = 1000;
+  let isOver = false;
+  let halt: (() => void) | undefined;
+  const done = (async () => {
+    try {
+      await tracer.setScene(scene, camera);
+      if (isOver) return;
+      await new Promise<void>((finish, fail) => {
+        denoiser.addEventListener("error", ({ error }) => fail(error));
+        tracer.addEventListener("complete", () => finish());
+        const pause = keepGoing(
+          () => {
+            try {
+              tracer.renderSample();
+            } catch (problem) {
+              fail(problem);
+            }
+          },
+          () => queueOf(renderer).onSubmittedWorkDone(),
+        );
+        halt = () => {
+          pause();
+          finish();
+        };
+      });
+      if (!isOver && denoiser.texture) {
+        const samples = pictureOf();
+        tracer.renderTo(samples, { output: "accumulated" });
+        composer.keepGround({ samples: samples.texture, clean: denoiser.texture }, samples);
+        samples.dispose();
+      }
+      await whenIdle(tracer);
+    } finally {
+      halt?.();
+      denoiser.dispose();
+      tracer.dispose();
+    }
+  })();
+  const stop = () => {
+    isOver = true;
+    halt?.();
+  };
+  return { done, stop };
+}
+
+export async function startTracing(
+  subject: Subject,
+  { background: firstColor, ...first }: Wanted & { background: Background },
+  { onProgress, onPicture, onDone, onProblem }: Listener,
+): Promise<Tracing> {
+  const [renderer, thread] = await Promise.all([makeRenderer(subject), threadFor(subject)]);
+  const queue = queueOf(renderer);
+  const denoiser = makeDenoiser();
+  const tracer = makeTracer(renderer, denoiser, first.samples);
+  const composer = makeComposer(renderer, subject);
+  const taken = pictureOf();
+  const { scene, ground, camera } = makeScenes(subject, thread);
+  let background = firstColor;
+  let shadow: ReturnType<typeof traceGround> | undefined;
   let wanted = first;
   let isRunning = false;
   let isOver = false;
   let hasScene = false;
+  /** Whether the shadow is there, so that the parts can start. */
+  let isReady = false;
   let stopSteps: (() => void) | undefined;
   /**
    * Samples that a pixel has on average. Some are far behind, as light can bounce many times in a hole
@@ -134,34 +197,28 @@ export async function startTracing(
   /** Whether there are pixels without a sample. */
   let hasGaps = true;
   /** The picture that shows. */
-  let last = { samples: 0, average: 0, isClean: false, at: 0 };
+  let last = { samples: 0, average: 0, isClean: false, hasGaps: true, at: 0 };
   /** Whether all samples are there, and only the grain still has to go. */
   let isDenoising = false;
   /** Goes up with every `aim`, so that an older one that still waits gives up. */
   let turn = 0;
 
-  tracer.setBVHWorker(GenerateMeshBVHWorker);
-  tracer.commonAttributes = ["normal"];
-  tracer.dynamicLowRes = false;
-  tracer.renderToCanvas = false; // `show` does that, so that nobody sees half of a picture.
-  tracer.targetFrameTime = TURN;
-  tracer.maxBounces = BOUNCES;
-  tracer.setDenoiser(denoiser);
-  tracer.maxSamples = wanted.samples;
-
   function end() {
     if (isOver) return;
     isOver = true;
     halt();
+    shadow?.stop();
     denoiser.dispose();
     const clear = () => {
       tracer.dispose();
+      composer.dispose();
+      taken.dispose();
       scene.environment?.dispose();
+      ground?.environment?.dispose();
       void renderer.dispose();
     };
-    // It may still be reading a count from the graphics chip, and would complain if that went away.
-    // One more count is only there after those before it.
-    if (hasScene) tracer.getSampleCountsAsync().then(clear, clear);
+    if (hasScene)
+      void Promise.allSettled([whenIdle(tracer), shadow?.done ?? Promise.resolve()]).then(clear);
     else clear();
   }
   function fail(problem: unknown) {
@@ -189,14 +246,26 @@ export async function startTracing(
       () => queue.onSubmittedWorkDone(),
     );
   }
-  function show(samples: number, isClean: boolean) {
-    tracer.renderTo(null, { output: isClean ? "beauty" : "accumulated" });
-    last = { samples, average, isClean, at: performance.now() };
-    onPicture(renderer.domElement, samples, hasGaps);
+  function show(samples: number, isClean: boolean, cover?: Texture | null) {
+    tracer.renderTo(taken, { output: "accumulated" });
+    composer.keep({
+      samples: taken.texture,
+      ...(isClean && { clean: denoiser.texture, cover }),
+    });
+    last = { samples, average, isClean, hasGaps, at: performance.now() };
+    draw();
+  }
+  function draw() {
+    composer.paint(background);
+    onPicture(renderer.domElement, last.samples, last.hasGaps);
   }
   function finish() {
     halt();
     onDone();
+  }
+  function showClean(cover?: Texture | null) {
+    show(last.samples, true, cover);
+    finish();
   }
   /** All samples are there. The picture with grain shows until the clean one is ready. */
   function settle() {
@@ -221,6 +290,10 @@ export async function startTracing(
   /** Goes on to what is wanted now. What is there already counts. */
   async function aim(now: Wanted) {
     wanted = now;
+    if (!isReady) {
+      tracer.maxSamples = now.samples;
+      return;
+    }
     halt();
     const mine = turn;
     const counts = await tracer.getSampleCountsAsync();
@@ -262,8 +335,19 @@ export async function startTracing(
   });
   tracer.addEventListener("complete", () => {
     if (!isDenoising || isOver) return;
-    show(last.samples, true);
-    finish();
+    tracer.renderTo(taken, { output: "accumulated" });
+    const covering = denoiser.coverOf(taken.texture);
+    if (!covering) {
+      showClean();
+      return;
+    }
+    halt();
+    const mine = turn;
+    covering
+      .then((cover) => {
+        if (mine === turn && !isOver) showClean(cover);
+      })
+      .catch(fail);
   });
   denoiser.addEventListener("error", ({ error }) => fail(error));
   renderer.onDeviceLost = ({ message }) => fail(message);
@@ -278,6 +362,22 @@ export async function startTracing(
     end();
     throw problem;
   }
-  run();
-  return { aim: (now) => void aim(now).catch(fail), end };
+  async function begin() {
+    if (ground) {
+      shadow = traceGround(renderer, ground, camera, composer);
+      await shadow.done;
+    }
+    if (isOver) return;
+    isReady = true;
+    run();
+  }
+  void begin().catch(fail);
+  return {
+    aim: (now) => void aim(now).catch(fail),
+    paint(color) {
+      background = color;
+      if (last.at && !isOver) draw();
+    },
+    end,
+  };
 }

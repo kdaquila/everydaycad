@@ -1507,11 +1507,10 @@ New steps always go at the end.
 | `camera="Front"` | From a [camera](#cameras) that was saved, by its name, its id or the camera itself. It takes the place of `view`, `close_up` and `across`. |
 | `parts=[arm]` | Draws only these. |
 | `realistic=True` | Shows the parts as Realistic does in the app, with [threads](#threads). |
-| `light="workshop"` | The light for that: "studio" (the default), "workshop" or "outdoors". Giving one is enough to make the picture realistic. |
 | `size=(1200, 900)` | The picture's size in pixels. |
 
 - A picture is as in Simple: every part has the shaded color of its [material](#materials), and nothing is see-through, which is best for checking shapes. New parts all have the same color, so give those that lie on each other different materials.
-- With `realistic=True`, metal reflects and acrylic is clear, as in the app's Realistic, but there are no shadows. It can take a second or two longer.
+- With `realistic=True`, metal reflects and acrylic is clear, as in the app's Realistic, but there are no shadows. It can take a second or two longer. The light is a white box that is dark only behind the camera. So a flat, polished face that looks straight at you is nearly black. Look at it a little from the side.
 - On dark parts the edges are light instead of dark.
 - Faces that a cut made have stripes, and everything else is plain. `cut={"x": 50, "y": 20}` takes out only the corner between the two.
 - `"on"` can be a flat face, a plane, a coordinate system (then it is its XY plane), or a name, such as `"XZ"` or `"plate/top"`. `"distance"` goes the way that faces, and is 0 if you leave it out. XZ faces -Y, as in a sketch. Either way the side you look from goes, so there is nothing to flip. It is the same cut as Section view in the app, and neither changes the model.
@@ -1527,7 +1526,7 @@ A camera is a view with a name, kept in the file. In the app they are in the Cam
 - `model.add_camera("Front", at=(20, -200, 80), look_at=(20, 15, 5), shape=(16, 9))` adds one. It is at `at`, and `look_at` is in the middle of its picture. `shape` is how wide the picture is to how high, and is 4 to 3 if you leave it out.
 - The picture always shows 32 degrees from top to bottom. So at `look_at` it is 0.57 times as high as the camera is far away. To see more, move the camera back.
 - `lens="orthographic"` takes the perspective away. `turn=15` turns the camera around the way it looks, counterclockwise as seen from behind it. Without that, up in the picture is +Z. If it looks straight down or up, x points to the right.
-- `model.picture("front.png", camera="Front")` draws what it sees, 1200 pixels along the longer side. Another `size` has to have the same shape. Only the parts of the camera's document are drawn, unless you give `parts`. `cut`, `realistic` and `light` work as always.
+- `model.picture("front.png", camera="Front")` draws what it sees, 1200 pixels along the longer side. Another `size` has to have the same shape. Only the parts of the camera's document are drawn, unless you give `parts`. `cut` and `realistic` work as always.
 - `model.cameras` has all of them by id, and `document.cameras` those of one document. With more than one document, `document=` says which one a new camera is for.
 - `camera.change(at=..., look_at=..., turn=..., lens=..., shape=...)` changes only what you give it, and `camera.at`, `camera.look_at` and so on say what it is now. `camera.rename("Above")`, `camera.duplicate()` and `camera.remove()` do what they say.
 

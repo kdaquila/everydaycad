@@ -1,13 +1,11 @@
 import { useThree } from "@react-three/fiber";
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 import { Box3, type DirectionalLight, Object3D, Sphere, Vector3 } from "three";
 
 import type { ShownPart } from "@/model/open";
 
-import { WHITE_POINT } from "./lightBox";
-import { isBox } from "./looks";
 import { axes } from "./orbit";
-import { makeLightBox, makeRoom, radians, sheetColor, sunOf, tone } from "./realMaterial";
+import { makeLightBox, shadowFrom } from "./realMaterial";
 import { useView } from "./view";
 
 const SHADOW_PIXELS = 2048;
@@ -24,38 +22,16 @@ export function measure(parts: ShownPart[]) {
   return { center, radius: Math.max(radius, 1e-3), floor: box.min.z };
 }
 
-/** The light of the Realistic mode: something to reflect, a sun, and shadows on the ground. */
+/** The light of the Realistic mode: a light box to reflect, and a shadow on the ground. */
 export function RealLights({ parts }: { parts: ShownPart[] }) {
-  const light = useView((view) => view.light);
   const angle = useView((view) => view.lightAngle);
   const get = useThree((state) => state.get);
   const invalidate = useThree((state) => state.invalidate);
-  const sun = useRef<DirectionalLight>(null);
+  const lamp = useRef<DirectionalLight>(null);
   const target = useMemo(() => new Object3D(), []);
-
-  useEffect(() => {
-    const { gl, scene } = get();
-    if (isBox(light)) return undefined;
-    const room = makeRoom(gl, light);
-    scene.environment = room.texture;
-    invalidate();
-    return () => {
-      // The light box may already be there, as it starts before this ends.
-      if (scene.environment === room.texture) scene.environment = null;
-      room.dispose();
-    };
-  }, [get, light, invalidate]);
-
-  // The room stays as it is, so that turning it is quick.
-  useLayoutEffect(() => {
-    const { scene } = get();
-    scene.environmentRotation.z = isBox(light) ? 0 : radians(angle);
-    invalidate();
-  }, [get, light, angle, invalidate]);
 
   // The light box goes with the camera, so it is made anew whenever that turns.
   useLayoutEffect(() => {
-    if (!isBox(light)) return undefined;
     const { gl, scene } = get();
     const box = makeLightBox(gl);
     let last = "";
@@ -69,27 +45,21 @@ export function RealLights({ parts }: { parts: ShownPart[] }) {
     }
     follow();
     const stop = useView.subscribe(follow);
-    const before = scene.background;
-    scene.background = sheetColor(WHITE_POINT[light]);
-    tone.white.value = WHITE_POINT[light];
     return () => {
       stop();
-      tone.white.value = 0;
-      scene.background = before;
       scene.environment = null;
       box.dispose();
       invalidate();
     };
-  }, [get, light, invalidate]);
+  }, [get, invalidate]);
 
   const around = useMemo(() => measure(parts), [parts]);
-  const { toward, color, intensity } = useMemo(() => sunOf(light, angle), [light, angle]);
-  // Wide enough for the long shadow of a low sun.
+  const toward = useMemo(() => shadowFrom(angle), [angle]);
   const reach = (around?.radius ?? 1) * 3;
 
   // Three.js doesn't see by itself that the edges of the shadow have moved.
   useLayoutEffect(() => {
-    sun.current?.shadow.camera.updateProjectionMatrix();
+    lamp.current?.shadow.camera.updateProjectionMatrix();
     invalidate();
   });
 
@@ -98,10 +68,9 @@ export function RealLights({ parts }: { parts: ShownPart[] }) {
     <>
       <primitive object={target} position={center} />
       <directionalLight
-        ref={sun}
+        ref={lamp}
         target={target}
-        color={color}
-        intensity={intensity}
+        intensity={0}
         position={center.clone().addScaledVector(toward, reach * 2)}
         castShadow={Boolean(around)}
         shadow-mapSize={[SHADOW_PIXELS, SHADOW_PIXELS]}

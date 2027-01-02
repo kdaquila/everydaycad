@@ -16,7 +16,6 @@ class FakeTracer extends EventDispatcher<Events> {
   /** How many fewer the slowest pixel has. */
   behind = 0;
   maxSamples = 0;
-  drawn = "";
   constructor() {
     super();
     keep(this);
@@ -34,9 +33,7 @@ class FakeTracer extends EventDispatcher<Events> {
   async getSampleCountsAsync() {
     return this.counts();
   }
-  renderTo(_: null, { output }: { output: string }) {
-    this.drawn = output === "beauty" ? "clean" : "grain";
-  }
+  renderTo() {}
   /** As the library tells it, a few times a second. */
   reach(have: number) {
     this.have = have;
@@ -48,27 +45,42 @@ const keep = (made: FakeTracer) => void (tracer = made);
 vi.mock("three-gpu-pathtracer/webgpu", () => ({ WebGPUPathTracer: FakeTracer }));
 vi.mock("three-mesh-bvh/worker", () => ({ GenerateMeshBVHWorker: undefined }));
 vi.mock("oidn-webgpu", () => ({ loadDenoiser: undefined }));
+/** What the picture was last put together from, and over what. */
+let drawn = "";
+const painted = vi.fn<(background: string) => void>();
+vi.mock("./compose", () => ({
+  NOTHING: 0,
+  pictureOf: () => ({ dispose: () => {} }),
+  makeComposer: () => ({
+    keep: (layers: { clean?: unknown }) => void (drawn = "clean" in layers ? "clean" : "grain"),
+    paint: painted,
+    dispose: () => {},
+  }),
+}));
+/** With clear parts, how much they cover comes later than the colors. */
+let covering: Promise<null> | undefined;
 vi.mock("./guides", () => ({
   Denoiser: class {
     addEventListener() {}
     prepare() {}
+    coverOf = () => covering;
     reset() {}
     dispose() {}
   },
 }));
 vi.mock("./scene", () => ({
-  makeScene: () => ({ scene: {}, camera: {} }),
+  makeScenes: () => ({ scene: {}, camera: {} }),
   threadFor: async () => undefined,
 }));
 vi.mock("./pace", () => ({ keepGoing: () => () => {} }));
 vi.mock("three/webgpu", () => ({
   WebGPURenderer: class {
     backend = { device: new GPUDevice() };
-    library = { addToneMapping: () => {} };
     domElement = document.createElement("canvas");
     init = async () => {};
     setPixelRatio() {}
     setSize() {}
+    setClearColor() {}
     async dispose() {}
   },
 }));
@@ -84,7 +96,7 @@ const listener: Listener = {
     if (stage === "denoising") told.push(stage);
   },
   onPicture: (_, samples, hasGaps) =>
-    void told.push(`${tracer.drawn} ${samples}${hasGaps ? " with gaps" : ""}`),
+    void told.push(`${drawn} ${samples}${hasGaps ? " with gaps" : ""}`),
   onDone: () => void told.push("done"),
   onProblem: (problem) => {
     throw problem;
@@ -94,6 +106,7 @@ const listener: Listener = {
 const news = () => told.splice(0);
 
 beforeEach(() => {
+  covering = undefined;
   now = 1000;
   told = [];
   vi.stubGlobal(
@@ -117,19 +130,17 @@ afterEach(() => {
 
 const subject: Subject = {
   parts: [],
-  light: "studio",
   lightAngle: 0,
   pose: { target: new Vector3(), distance: 60, yaw: 0, pitch: 0 },
   isOrthographic: false,
   around: { center: new Vector3(), radius: 9, floor: 0 },
-  background: "#3b4045",
   width: 4,
   height: 3,
 };
 const start = async (wanted: Wanted) => {
   // Only now, as what stands in for the libraries has to be there first.
   const { startTracing } = await import("./tracer");
-  tracing = await startTracing(subject, wanted, listener);
+  tracing = await startTracing(subject, { ...wanted, background: "#3b4045" }, listener);
   return tracing;
 };
 const reach = (samples: number) => {
@@ -283,4 +294,53 @@ test("Denoise that is switched off while it works leaves the grain", async () =>
   await aim(to, { samples: 16, denoise: false });
   clean();
   expect(news()).toEqual(["done"]);
+});
+
+test("another background draws the picture that shows again, and nothing else", async () => {
+  const to = await start({ samples: 16, denoise: true });
+  // Nothing shows yet.
+  to.paint("#111111");
+  expect(news()).toEqual([]);
+  reach(5);
+  expect(painted).toHaveBeenLastCalledWith("#111111");
+  reach(16);
+  clean();
+  news();
+  to.paint("#ffffff");
+  expect(painted).toHaveBeenLastCalledWith("#ffffff");
+  expect(news()).toEqual(["clean 16"]);
+
+  // While it goes on, the clean picture still shows.
+  await aim(to, { samples: 64, denoise: true });
+  to.paint("#ff0000");
+  expect(news()).toEqual(["clean 16"]);
+});
+
+const coverFrom = (source: EventTarget) =>
+  new Promise<null>((done) => {
+    source.addEventListener("there", () => done(null));
+  });
+
+test("with clear parts, the clean picture waits for how much they cover", async () => {
+  const first = new EventTarget();
+  covering = coverFrom(first);
+  const to = await start({ samples: 16, denoise: true });
+  reach(16);
+  news();
+  clean();
+  expect(news()).toEqual([]);
+  first.dispatchEvent(new Event("there"));
+  await vi.waitFor(() => expect(news()).toEqual(["clean 16", "done"]));
+
+  // One that comes too late is for a picture that is no longer wanted.
+  await aim(to, { samples: 32, denoise: true });
+  const late = new EventTarget();
+  covering = coverFrom(late);
+  reach(32);
+  clean();
+  await aim(to, { samples: 64, denoise: true });
+  news();
+  late.dispatchEvent(new Event("there"));
+  await covering;
+  expect(news()).toEqual([]);
 });

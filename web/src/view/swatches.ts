@@ -2,7 +2,6 @@ import { useEffect } from "react";
 import {
   CanvasTexture,
   CircleGeometry,
-  DirectionalLight,
   LinearSRGBColorSpace,
   Mesh,
   MeshBasicMaterial,
@@ -16,7 +15,7 @@ import { create } from "zustand";
 
 import type { Look } from "@/state/materials";
 
-import { makeRoom, realMaterial, sunOf } from "./realMaterial";
+import { makeLightBox, realMaterial } from "./realMaterial";
 
 /* Pictures of balls, one for each look. Each is drawn once, and kept until the page closes. */
 
@@ -48,17 +47,16 @@ function makeSquares(blur: number) {
   return new CanvasTexture(canvas);
 }
 
-/** A canvas of its own in the light of the studio, and what draws one ball there. */
+/** A canvas of its own in the light box, and what draws one ball there. */
 function makeStudio() {
   const renderer = new WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
   renderer.outputColorSpace = LinearSRGBColorSpace; // The material does this by itself.
   renderer.setSize(SIZE, SIZE, false);
   const scene = new Scene();
-  const room = makeRoom(renderer, "studio");
-  scene.environment = room.texture;
-  const { color, intensity } = sunOf("studio");
-  const lamp = new DirectionalLight(color, intensity);
-  lamp.position.set(-2, -3, 4);
+  const box = makeLightBox(renderer);
+  const back = FROM.clone().normalize();
+  const right = new Vector3(0, 0, 1).cross(back).normalize();
+  scene.environment = box.turnTo({ right, up: back.clone().cross(right), back }, 0);
   const camera = new PerspectiveCamera(28, 1, 0.1, 20);
   camera.up.set(0, 0, 1);
   camera.position.copy(FROM);
@@ -67,7 +65,7 @@ function makeStudio() {
   const [sharp, blurred] = [makeSquares(0), makeSquares(9)];
   const board = new Mesh(new CircleGeometry(0.96, 48), new MeshBasicMaterial({ map: sharp }));
   board.lookAt(FROM);
-  scene.add(lamp, board);
+  scene.add(board);
   return {
     draw(look: Look) {
       const material = realMaterial(look);
@@ -86,7 +84,7 @@ function makeStudio() {
       board.material.dispose();
       sharp.dispose();
       blurred.dispose();
-      room.dispose();
+      box.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
     },

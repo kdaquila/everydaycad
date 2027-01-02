@@ -29,10 +29,17 @@ import type { Listener, Tracing, Wanted } from "./tracer";
 
 const tracing = {
   aim: vi.fn<Tracing["aim"]>(),
+  paint: vi.fn<Tracing["paint"]>(),
   end: vi.fn<Tracing["end"]>(),
 };
 const startTracing =
-  vi.fn<(subject: Subject, first: Wanted, listener: Listener) => Promise<Tracing>>();
+  vi.fn<
+    (
+      subject: Subject,
+      first: Wanted & { background: string },
+      listener: Listener,
+    ) => Promise<Tracing>
+  >();
 vi.mock("./tracer", () => ({
   startTracing: (...given: Parameters<typeof startTracing>) => startTracing(...given),
 }));
@@ -162,9 +169,9 @@ test("the settings come first, and the view is free until Start", async () => {
   expect(bar().queryByRole("button", { name: "Save picture…" })).toBeNull();
   expect(screen.getByRole("region", { name: "View cube" })).toBeTruthy();
 
-  for (const id of ["top", "zoomToFit", "outdoors", "section", "saveCamera", "extrude"] as const)
+  for (const id of ["top", "zoomToFit", "section", "saveCamera", "extrude"] as const)
     expect(whyNotRun(commandOf(id))).not.toBe("Close the snapshot first.");
-  act(() => runCommand(commandOf("outdoors")));
+  act(() => useView.setState({ lightAngle: 30 }));
   act(() => runCommand(commandOf("saveCamera")));
   // That goes to the camera, which changes the edge of its picture.
   expect(useView.getState().camera).toBeDefined();
@@ -176,7 +183,7 @@ test("the settings come first, and the view is free until Start", async () => {
   await key("Enter");
   await vi.waitFor(() => expect(startTracing).toHaveBeenCalledOnce());
   expect(startTracing.mock.calls[0]!.slice(0, 2)).toMatchObject([
-    { light: "outdoors" },
+    { lightAngle: 30 },
     { samples: 16, denoise: false },
   ]);
   expect(isSettingUp()).toBe(false);
@@ -250,10 +257,47 @@ test("the settings stay as they were chosen last, unless what was kept makes no 
   expect(await loaded()).toMatchObject({ samples: 64, denoise: true });
 });
 
+/** The gray of the 3D view, which a test has no stylesheet for. */
+const GRAY = "#3b4045";
+const color = () => bar().getByLabelText<HTMLInputElement>("Background");
+const pick = (value: string) => fireEvent.change(color(), { target: { value } });
+
+test("a color chosen before Start is behind the parts, and stays for the next one", async () => {
+  await open();
+  await take();
+  pick("#2050c0");
+  await press("Start");
+  await vi.waitFor(() => expect(startTracing).toHaveBeenCalled());
+  expect(startTracing.mock.calls[0]![1].background).toBe("#2050c0");
+  expect(await loaded()).toMatchObject({ background: "#2050c0" });
+  localStorage.setItem(SNAPSHOT, '{"background":"red"}');
+  expect((await loaded()).background).toBeUndefined();
+});
+
+test("another color after the picture is done renders nothing again", async () => {
+  document.documentElement.style.setProperty("--color-view", GRAY);
+  const tell = await start();
+  expect(startTracing.mock.calls[0]![1].background).toBe(GRAY);
+  expect(color().value).toBe(GRAY);
+  act(() => {
+    tell.onPicture(canvas, 64, false);
+    tell.onDone();
+  });
+  pick("#ffffff");
+  expect(tracing.paint).toHaveBeenLastCalledWith("#ffffff");
+  await press("Gray background");
+  expect(tracing.paint).toHaveBeenLastCalledWith(GRAY);
+  expect(bar().queryByRole("button", { name: "Gray background" })).toBeNull();
+  expect(startTracing).toHaveBeenCalledOnce();
+  expect(tracing.aim).not.toHaveBeenCalled();
+  expect(status()).toBe("Done, 64 samples");
+  document.documentElement.style.removeProperty("--color-view");
+});
+
 test("the 3D view shows until the first picture is there", async () => {
   const tell = await start();
-  expect(startTracing.mock.calls[0]![1]).toEqual({ samples: 64, denoise: true });
-  expect(startTracing.mock.calls[0]![0]).toMatchObject({ light: "studio", isOrthographic: false });
+  expect(startTracing.mock.calls[0]![1]).toMatchObject({ samples: 64, denoise: true });
+  expect(startTracing.mock.calls[0]![0].isOrthographic).toBe(false);
   expect(status()).toBe("Getting ready…");
   act(() => tell.onProgress("rendering", 5));
   expect(status()).toBe("5 of 64 samples");
@@ -318,15 +362,7 @@ test("a render is of the whole view after leaving the camera, or without the edg
 
 test("the view is locked meanwhile, and free again afterwards", async () => {
   await start();
-  for (const id of [
-    "top",
-    "zoomToFit",
-    "transparency",
-    "outdoors",
-    "section",
-    "sketch",
-    "extrude",
-  ] as const)
+  for (const id of ["top", "zoomToFit", "transparency", "section", "sketch", "extrude"] as const)
     expect(whyNotRun(commandOf(id))).toBeTruthy();
   expect(whyNotRun(commandOf("top"))).toBe("Close the snapshot first.");
   // It has a panel of its own, which would close the render.

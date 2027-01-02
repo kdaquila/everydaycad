@@ -88,7 +88,6 @@ if TYPE_CHECKING:
     from everydaycad.effects import Effects
     from everydaycad.importing import Contents, ImportedSolid
     from everydaycad.joints import Value
-    from everydaycad.looks import Light
     from everydaycad.measure import Corner, Edge, Exact, Face, Measured
     from everydaycad.measure import Place as Spot
     from everydaycad.memory import Memory
@@ -2439,7 +2438,6 @@ class Model(_Repeats["Part | Array"]):
         cut: "Mapping[CutAxis, Size] | CutWords | None" = None,
         parts: Iterable["Part"] | None = None,
         realistic: bool = False,
-        light: "Light | None" = None,
     ) -> Path:
         """Save a PNG of every part, replacing any older picture of that name.
 
@@ -2451,8 +2449,7 @@ class Model(_Repeats["Part | Array"]):
         draws only those.
 
         Parts have the Simple color of their material. `realistic=True` shows them as
-        Realistic does in the app, with `light` from the "studio", the "workshop" or
-        "outdoors". Giving a `light` is enough for that.
+        Realistic does in the app, in a light box.
 
         `camera` is a saved one, or its id or name, instead of `view`, `close_up` and
         `across`. The picture has its shape, and all parts of its document. `size` is
@@ -2492,7 +2489,7 @@ class Model(_Repeats["Part | Array"]):
             across=None if across is None else length(across),
             cut=self._cut(cut, length) if cut else None,
             looks=[as_seen[part.id].look for part in shown],
-            light=light or ("studio" if realistic else None),
+            realistic=realistic,
             placings=[part._placing for part in shown],
             camera=saved._exact() if saved else None,
             threads=[self.rebuild().threads.get(part.id, ()) for part in shown],

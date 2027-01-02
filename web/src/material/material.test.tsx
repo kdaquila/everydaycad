@@ -1,7 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, afterEach, expect, test } from "vite-plus/test";
 
-import { commandOf, runCommand } from "@/commands/commands";
 import type { EcadFile, OwnMaterial, Part } from "@/format";
 import { areHidden } from "@/hiding/mode";
 import { useHiding } from "@/hiding/state";
@@ -119,7 +118,7 @@ beforeEach(() => {
   select(null);
   useMaterials.setState({ sort: AT_FIRST, typed: "", naming: undefined, doomed: undefined });
   showPanel("materials");
-  useView.setState({ shading: "simple", light: "studio" });
+  useView.setState({ shading: "simple" });
 });
 afterEach(cleanup);
 
@@ -477,16 +476,6 @@ test("a part with a material that is gone looks plain, and can get another one",
   expect(lookOf(openFile(), "red")).toEqual(lookOf(null, "plain"));
   fireEvent.click(ball("Brass"));
   expect(parts()).toEqual([{ ...arm, material: "brass" }]);
-});
-
-test("picking a light changes neither the mode nor the file", () => {
-  const before = openFile();
-  act(() => useView.setState({ shading: "realistic" }));
-  runCommand(commandOf("workshop"));
-  expect(useView.getState()).toMatchObject({ shading: "realistic", light: "workshop" });
-  expect(commandOf("workshop").isOn?.()).toBe(true);
-  expect(commandOf("studio").isOn?.()).toBe(false);
-  expect(openFile()).toBe(before);
 });
 
 /** The heads that say that they are sorted by. */

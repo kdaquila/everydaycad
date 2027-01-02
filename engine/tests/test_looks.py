@@ -4,7 +4,7 @@ import json
 from dataclasses import replace
 from multiprocessing import Pipe
 from pathlib import Path
-from typing import Any, cast, get_args
+from typing import Any, get_args
 
 import numpy as np
 import pytest
@@ -14,12 +14,8 @@ from test_picture import pixels, rgb
 
 from everydaycad import format, reach
 from everydaycad.format_types import BuiltInMaterial
-from everydaycad.looks import (
-    LIGHTS,
-    Lamps,
-    Light,
-    is_dark,
-)
+from everydaycad.light_box import LightBox
+from everydaycad.looks import Lamps, is_dark, to_screen
 from everydaycad.materials import BUILT_IN, KNOWN, Look
 from everydaycad.picture import (
     BACKGROUND,
@@ -40,17 +36,16 @@ def look(material: str = "plain", color: str | None = None) -> Look:
     return replace(look, color=color, shaded=color) if color else look
 
 
-def top(light: Light | None = None, **fields: Any) -> list[int]:
+def top(**fields: Any) -> list[int]:
     """The color in the middle of a box, seen from above."""
-    image = pixels(draw([BOX], "top", SIZE, looks=[look(**fields)], light=light))
+    image = pixels(draw([BOX], "top", SIZE, looks=[look(**fields)]))
     return image[60, 80].tolist()
 
 
-def test_every_material_and_light_has_its_numbers():
+def test_every_material_has_its_numbers():
     schema = Path(__file__).parents[2] / "schema" / "ecad.schema.json"
     listed = json.loads(schema.read_text("utf-8"))["$defs"]["BuiltInMaterial"]["enum"]
     assert list(BUILT_IN) == listed == list(get_args(BuiltInMaterial.__value__))
-    assert get_args(Light.__value__) == LIGHTS
 
 
 def test_a_new_look_builds_nothing_again(monkeypatch: pytest.MonkeyPatch):
@@ -100,27 +95,27 @@ def test_a_shaded_picture_shows_the_shaded_color_whatever_else_there_is():
     assert top(material="acrylic") == top(color=look(material="acrylic").shaded)
 
 
-@pytest.mark.parametrize("light", LIGHTS)
-def test_black_under_lacquer_mirrors_nothing_itself(light: Light):
+def test_black_under_lacquer_mirrors_nothing_itself():
     """Or it would be gray, and not as in the app."""
     black = replace(look("glossy paint"), color="#000000", shaded="#000000")
     images = [
-        pixels(draw([BOX], "corner", SIZE, looks=[it], light=light))
+        pixels(draw([BOX], "corner", SIZE, looks=[it], realistic=True))
         for it in (black, replace(black, roughness=0.1), replace(black, roughness=1))
     ]
     assert (images[0] == images[1]).all()
     assert (images[0] == images[2]).all()
 
 
-def test_a_part_looks_the_same_at_the_edge_of_a_picture_as_in_the_middle():
-    """With perspective, each place is seen from another way."""
+def test_with_perspective_each_place_is_seen_from_its_own_way():
+    """Or a part would look wrong at the edge of a picture."""
     black = replace(look("glossy paint"), color="#050505", shaded="#050505")
     spot, at = np.array((0.0, 0, 10)), np.array((-80.0, -60, 70))
     block = Solid.make_box(20, 40, 20).translate((0, -20, 0))
+    to_eye = (at - spot) / np.linalg.norm(at - spot)
 
-    def seen(aside: tuple[float, float, float]) -> list[int]:
-        """The middle of its left side, with a look that goes beside it by this much."""
-        aim = spot + aside
+    for aside in (0, 25, -25):
+        # The middle of its left side, with a look that goes beside it by this much.
+        aim = spot + np.array((0, aside, 0))
         camera = Camera(tuple(at), tuple(aim))
         back = (at - aim) / np.linalg.norm(at - aim)
         right = np.cross((0, 0, 1), back)
@@ -129,11 +124,12 @@ def test_a_part_looks_the_same_at_the_edge_of_a_picture_as_in_the_middle():
         scale = SIZE[1] / 2 / HALF_HIGH / -(way @ back)
         x = SIZE[0] / 2 + way @ right * scale
         y = SIZE[1] / 2 - way @ np.cross(back, right) * scale
-        png = draw([block], size=SIZE, looks=[black], light="studio", camera=camera)
-        return pixels(png)[int(y), int(x)].tolist()
-
-    assert np.allclose(seen((0, 0, 0)), seen((0, 25, 0)), atol=2)
-    assert np.allclose(seen((0, 0, 0)), seen((0, -25, 0)), atol=2)
+        png = draw([block], size=SIZE, looks=[black], realistic=True, camera=camera)
+        seen = pixels(png)[int(y), int(x)]
+        # The light box goes with the camera, so that is another one each time.
+        left = np.array([(-1.0, 0, 0)])
+        [wanted] = Lamps(back, right).on(left, black, to_eye[None])
+        assert np.allclose(seen, wanted * 255, atol=2)
 
 
 def test_dark_parts_get_light_edges():
@@ -151,34 +147,52 @@ def test_dark_parts_get_light_edges():
     assert has(EDGE, seen[1])
 
 
-def test_each_light_looks_different_and_leaves_the_background():
-    images = [
-        pixels(draw([BOX], "corner", SIZE, looks=[look(material="brass")], light=light))
-        for light in (None, *get_args(Light.__value__))
-    ]
-    assert all(image[0, 0].tolist() == rgb(BACKGROUND) for image in images)
-    for i, image in enumerate(images):
-        assert all((image != other).any() for other in images[:i])
+def test_materials_can_be_told_apart_in_a_realistic_picture():
 
+    def front(material: str) -> tuple[int, ...]:
+        png = draw([BOX], "corner", SIZE, looks=[look(material)], realistic=True)
+        return tuple(pixels(png)[70, 60].tolist())
 
-@pytest.mark.parametrize("light", LIGHTS)
-def test_materials_can_be_told_apart_in_every_light(light: Light):
-    seen = {material: top(light, material=material) for material in BUILT_IN}
-    assert len({tuple(color) for color in seen.values()}) == len(BUILT_IN)
+    seen = {material: front(material) for material in BUILT_IN}
+    assert len(set(seen.values())) == len(BUILT_IN)
     assert sum(seen["plastic"]) < sum(seen["cast iron"]) < sum(seen["aluminum"])
     red, _, blue = seen["brass"]
     assert red > blue + 40
 
 
+def test_a_realistic_picture_leaves_the_background():
+    images = [
+        pixels(draw([BOX], "corner", SIZE, looks=[look("brass")], realistic=realistic))
+        for realistic in (False, True)
+    ]
+    assert all(image[0, 0].tolist() == rgb(BACKGROUND) for image in images)
+    assert (images[0] != images[1]).any()
+
+
+def test_the_light_box_is_the_one_in_the_app():
+    """The same numbers are in `lightBox.test.ts`."""
+    back = np.array((0.7001, 0.3825, 0.6029))
+    back /= np.linalg.norm(back)
+    right = np.array((-back[1], back[0], 0)) / np.hypot(back[0], back[1])
+    ways = np.array(
+        [(0, 0, 1), (1, 0, 0), (0, 1, 0), (-1, 0, 0), (0, -1, 0), (0, 0, -1)]
+    )
+    seen = LightBox(back, right).seen(ways.astype(float))
+    there = (0.9119, 0, 0.5871, 0.5885, 0.9615, 0.8795)
+    assert np.allclose(seen, there, atol=1e-3)
+    light = np.array([0.02, 0.18, 0.5, 1])
+    assert np.allclose(to_screen(light), (0.2756, 0.7135, 0.9069, 1), atol=1e-3)
+
+
 def test_what_was_lit_before_does_not_change_a_color():
     ways = np.random.default_rng(1).normal(size=(60, 3))
     ways /= np.linalg.norm(ways, axis=1, keepdims=True)
-    toward = np.array((0.0, 0.0, 1.0))
-    lamps, brass = Lamps("studio", toward), look(material="brass")
+    toward, right = np.array((0.0, 0, 1)), np.array((1.0, 0, 0))
+    lamps, brass = Lamps(toward, right), look(material="brass")
     lamps.on(ways[:40], look(material="oak"))
     lamps.on(ways[:40], brass)
     seen = lamps.on(ways, brass)
-    alone = [Lamps("studio", toward).on(way[None], brass)[0] for way in ways[::10]]
+    alone = [Lamps(toward, right).on(way[None], brass)[0] for way in ways[::10]]
     assert np.allclose(seen[::10], alone)
 
 
@@ -187,19 +201,12 @@ def test_what_is_behind_clear_plastic_shows_through():
 
     def middle(color: str) -> np.ndarray:
         looks = [look(material="acrylic"), look(color=color)]
-        image = pixels(draw([BOX, behind], "top", SIZE, looks=looks, light="studio"))
+        image = pixels(draw([BOX, behind], "top", SIZE, looks=looks, realistic=True))
         return image[60, 80]
 
     red, blue = middle("#c0392b"), middle("#2b39c0")
     assert red[0] > blue[0] + 40
     assert blue[2] > red[2] + 40
-
-
-def test_a_light_that_is_not_there(tmp_path: Path):
-    model, _ = plates("A")
-    with pytest.raises(ValueError, match=r'no light "disco"\. Pick one of studio'):
-        model.picture(tmp_path / "a.png", light=cast(Light, "disco"))
-    assert model.picture(tmp_path / "a.png", light="workshop").exists()
 
 
 def test_materials_in_a_glb(tmp_path: Path):

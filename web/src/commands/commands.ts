@@ -130,7 +130,6 @@ import { afterAdding, isAdding } from "@/sketch/adding";
 import { startDimension } from "@/sketch/dimensions/start";
 import { hidePanel, isShown, say, showPanel, startRename, useWindow } from "@/state/window";
 import { resetPanels } from "@/state/arrangement";
-import type { Light } from "@/view/looks";
 import {
   face,
   goHome,
@@ -219,18 +218,6 @@ function switchWireframe() {
       lastTransparency: transparency || lastTransparency,
     });
 }
-
-/** A light for Realistic. */
-const lighting = <const Id extends Light>(
-  command: Omit<Command, "id" | "menu" | "icon" | "run" | "isOn" | "whyNot"> & { id: Id },
-): Command & { id: Id } => ({
-  ...command,
-  menu: "View",
-  icon: "light",
-  whyNot: () => (isRealistic() ? undefined : "Turn on Realistic first."),
-  isOn: () => useView.getState().light === command.id,
-  run: () => useView.setState({ light: command.id }),
-});
 
 /** A tool that holds things in the open sketch. If what is selected fits, it does that right away. */
 const constraint = <const Id extends ToolId>(
@@ -1507,32 +1494,6 @@ const list = [
     isOn: isRealistic,
     run: () => useView.setState({ shading: "realistic" }),
   },
-  lighting({
-    id: "studio",
-    name: "Studio light",
-    help: "For Realistic. Soft and even, from big lamps.",
-    startsGroup: true,
-  }),
-  lighting({
-    id: "workshop",
-    name: "Workshop light",
-    help: "For Realistic. Warm, under two long tubes.",
-  }),
-  lighting({
-    id: "outdoors",
-    name: "Outdoor light",
-    help: "For Realistic. Low sun and a blue sky.",
-  }),
-  lighting({
-    id: "lightBox",
-    name: "Light box",
-    help: "For Realistic. White all round, as for a product photo, with one dark opening behind the camera.",
-  }),
-  lighting({
-    id: "whiteLightBox",
-    name: "Light box, pure white",
-    help: "For Realistic. The light box, brighter, so that the ground is pure white.",
-  }),
   {
     id: "snapshot",
     name: "Take snapshot",

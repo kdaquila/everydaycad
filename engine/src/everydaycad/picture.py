@@ -24,9 +24,7 @@ from numpy.typing import NDArray
 
 from everydaycad.cutaway import AXES, Along, Cut, Opened, cut_away, find_clashes
 from everydaycad.looks import (
-    LIGHTS,
     Lamps,
-    Light,
     Look,
     is_dark,
     screen_color,
@@ -329,7 +327,7 @@ def draw(
     across: float | None = None,
     cut: Cut | None = None,
     looks: Sequence[Look] | None = None,
-    light: Light | None = None,
+    realistic: bool = False,
     placings: Sequence[Placing] | None = None,
     camera: Camera | None = None,
     threads: Sequence[Sequence[Mark]] | None = None,
@@ -339,17 +337,13 @@ def draw(
     `view` can also be the direction from the parts to the viewer. `close_up` is what to
     put in the middle, and `across` how many mm fit from left to right. `cut` takes away
     what is in front of a place on an axis, or of a plane. `looks` says how each part
-    looks, instead of taking `PART_COLORS` in order. With a `light` it is as in
-    Realistic, and without one as in Shaded. `placings` is how each part was moved from
+    looks, instead of taking `PART_COLORS` in order. `realistic` is as in
+    Realistic, and without it as in Shaded. `placings` is how each part was moved from
     where it was drawn, as its threads move along. With a `camera`, that says where to
     look from, how close and with or without perspective, so `view`, `close_up` and
     `across` are left out. `threads` are those on each part, where it was drawn. Their
-    pattern only shows with a `light`.
+    pattern only shows in `realistic`.
     """
-    if light is not None and light not in LIGHTS:
-        raise ValueError(
-            f'There is no light "{light}". Pick one of {", ".join(LIGHTS)}.'
-        )
     if looks is None:
         looks = [
             Look(color, 0.45, 0, 1, shaded=color)
@@ -377,7 +371,7 @@ def draw(
     axes = np.array((right, up, toward))
 
     threaded = [
-        _Threads(placing, marks) if light and marks else None
+        _Threads(placing, marks) if realistic and marks else None
         for placing, marks in zip(
             placings or [Placing()] * len(parts),
             threads or [()] * len(parts),
@@ -474,9 +468,9 @@ def draw(
     depth = np.full((height, width), -np.inf)
     # What you can see through comes last, over what is behind it.
     closeness = [float(np.sum(m[0] @ toward)) / (len(m[0]) or 1) for m in meshes]
-    clear = [i for i, look in enumerate(looks) if light and look.opacity < 1]
+    clear = [i for i, look in enumerate(looks) if realistic and look.opacity < 1]
     clear.sort(key=closeness.__getitem__)
-    lamps = Lamps(light, toward) if light else None
+    lamps = Lamps(toward, axes[0]) if realistic else None
     solid = depth
 
     def paint(index: int) -> None:
@@ -487,7 +481,7 @@ def draw(
             about = np.hstack((about, turns))
         about = np.hstack((about, lens.to_viewer(corners)))
         triangles, about, striped = lens.triangles(corners, about, striped)
-        opacity = look.opacity if light else 1
+        opacity = look.opacity if realistic else 1
         onto, near = image, solid
         if opacity < 1:
             onto, near = image.copy(), solid.copy()
@@ -565,7 +559,7 @@ def draw(
         raise ValueError(f"{message}, or change how many mm go across.")
     behind = _farthest_near(solid)
     for part, look in zip(shown, looks, strict=True):
-        color = look.color if light else look.shaded
+        color = look.color if realistic else look.shaded
         ink = screen_color(EDGE_ON_DARK if is_dark(color) else EDGE)
         if isinstance(part, OpenedMesh):
             ends = [part.lines, *(cap.outline for cap in part.caps if not cap.others)]

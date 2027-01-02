@@ -420,12 +420,6 @@ const drawings = {
       <path {...f} d="M10 3a7 7 0 010 14c-4-4-4-10 0-14z" />
     </>
   ),
-  light: (
-    <>
-      <circle {...f} cx="10" cy="10" r="3.4" />
-      <path d="M10 2v2M10 16v2M2 10h2M16 10h2M4.5 4.5l1.3 1.3M14.2 14.2l1.3 1.3M15.5 4.5l-1.3 1.3M5.8 14.2l-1.3 1.3" />
-    </>
-  ),
   // A saved camera is one for films, and the one for photos takes a snapshot.
   camera: (
     <>

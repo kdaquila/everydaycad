@@ -12,8 +12,10 @@ import { onMouse } from "@/view/useMouse";
 import { useAnswer } from "@/window/useCommandState";
 
 import {
+  backgroundOf,
   canStop,
   choose,
+  chooseBackground,
   closeSnapshot,
   findOut,
   goOn,
@@ -100,6 +102,33 @@ function Quality() {
   );
 }
 
+/** What is behind the parts, which can change at any time, also once the picture is done. */
+function Background() {
+  const background = useRender((state) => state.background);
+  return (
+    <div className="flex items-center gap-1">
+      <label className="flex items-center gap-2">
+        Background
+        <input
+          type="color"
+          className="h-6 w-9 cursor-pointer rounded-control border border-border bg-input p-0.5"
+          value={backgroundOf(background)}
+          onChange={({ target }) => chooseBackground(target.value)}
+        />
+      </label>
+      {background !== undefined && (
+        <ToolButton
+          compact
+          icon="undo"
+          name="Gray background"
+          help="The gray of the 3D view, as at first."
+          onClick={() => chooseBackground(undefined)}
+        />
+      )}
+    </div>
+  );
+}
+
 const CloseButton = ({ shortcut }: { shortcut?: string }) => (
   <ToolButton
     compact
@@ -128,6 +157,7 @@ function Settings() {
   return (
     <div role="toolbar" aria-label="Snapshot" data-starts className={BAR}>
       <Quality />
+      <Background />
       <div className="flex items-center gap-1">
         {whyNot ? (
           <Tip name="Start" whyNot={whyNot} side="bottom">
@@ -169,6 +199,7 @@ function Controls({ render }: { render: Render }) {
     <div role="toolbar" aria-label="Snapshot" className={BAR}>
       <output className="min-w-36 tabular-nums">{saying(render, wanted)}</output>
       <Quality />
+      <Background />
       <div className="flex items-center">
         {isAgain ? (
           <Tip

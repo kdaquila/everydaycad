@@ -1175,18 +1175,24 @@ Measured once more on 2027-01-01 for [issue 474](https://github.com/kdaquila/eve
 - The frames of a page that shows were imitated for the table, as the page was covered. Then it was tried in Chrome on a page that did show, with a view of 1486 × 715 pixels. The first picture came 1.4 to 2.8 s after Start, and then one about every 0.6 s. 16 samples took 10.4 s from Start to the end, and 12.1 s with removing the grain. The page kept its 60 frames a second.
 - **In a tab that is hidden, the samples go on, but the picture is only finished when someone comes back.** The tracer counts the samples by a clock that stands still while the page is hidden.
 
-### The sun and the ground
+### The shadow and the background
 
-- **The sun is a small bright disk in the picture of the room**, 3° across, and not a lamp of three.js. It has the same strength, and its shadow gets softer farther from the part, as a real one does. A lamp works too, but its shadow is sharp everywhere.
-- **The ground is as bright as the background of the view.** The tracer can't draw only a shadow, so there is a real ground. Its color is worked out from the light that falls on it, so that it comes out as the color of the view. That was exact to 1 in 255 at the edges of four pictures. So there is no horizon, only the shadow.
-- **Only the camera sees the ground.** Metal shows little but what it mirrors, and seen from above, upright sides mirror the ground. So brass came out nearly black, as `rgb(42, 27, 6)`, where the 3D view has `rgb(147, 106, 40)`. Now a ray from a part goes through the ground and finds the room, as in the 3D view, and the two come out alike. What a part gives up for that is a mirror image of its own shadow.
-  - The ground is nearly clear for light (`opacity`), and `opacityNode` makes it solid for a ray that comes straight from the camera.
-  - Two things that seem simpler don't work. With an `opacity` of 0, the tracer leaves the ground out, with the shadow. With `visibleToShadowRays` off, it counts the light from below twice.
-  - Nodes that need a function, such as `positionView`, fail with three-gpu-pathtracer 0.0.31 and three.js 0.188: "unresolved call target". So `scene.ts` uses names from inside the tracer. **Try a render after each update of one of the two.**
+Changed on 2027-01-02 for [issue 479](https://github.com/kdaquila/everydaycad/issues/479), so that the color behind the parts can be chosen after the render.
+
+- **It is two renders, put together at the end** in `compose.ts`. One has the light on the ground, and one the parts, with how much of each pixel they cover. Before, the ground was in the same render as the parts, and had the color of the view.
+- **The ground is a little brighter than it needs to be for pure white,** by 5%. So it is white wherever no part keeps light from it, and there is no horizon. What is left of the light in a shadow makes the chosen color darker.
+- **In that render, the camera looks through the parts, and light doesn't.** That takes an `opacityNode` that is 0 for a ray that comes straight from the camera. The camera has to get through every surface, so `maxTransparentBounces` is high.
+- **No part mirrors the ground.** Metal shows little but what is around it, and over a ground its upright sides came out nearly black. What a part gives up for that is a mirror image of its own shadow.
+- **The shadow is soft, so a quarter of the pixels and 32 samples are enough.** At 960 × 540 pixels that took 5.8 s, with the same Intel graphics as above. With all pixels and 64 samples it took 42 s, and 99% of the picture was the same to 1 of 255.
+- **Edges are mixed as light,** and only then turned into colors for the screen. The curve is done before that, for the parts and for the background apart. So the part looks the same over every color.
+- **The denoiser doesn't know about clear pixels.** It would mix the black of an empty pixel into the edges. So the colors run on a little over the edge first (`makeSpreader`).
+- **The tracer gives back 0 for how much is covered both where there is nothing and where there is no sample yet.** So "nothing" is a tiny bit more than 0 (`NOTHING`), which can't be seen.
+- Nodes that need a function, such as `positionView`, fail with three-gpu-pathtracer 0.0.31 and three.js 0.188: "unresolved call target". So `scene.ts` uses names from inside the tracer. **Try a render after each update of one of the two.**
+- **Dark streaks on a smooth, shiny tube can come from the file, not from the light.** In Blender, merging the vertices of an imported part makes it work out anew which way the surface faces, and long thin triangles then mirror the wrong things. The same part freshly imported has none.
 
 ### Does it match Realistic?
 
-Yes, on every surface in the open that isn't clear. Compared on 2026-12-31, on 12 blocks with a hole through them: steel, polished steel, brass, copper, chrome, nickel, glossy and matte paint, bare and varnished oak, plastic and glossy plastic. The same spots were read from the screen in Realistic and in a render, in all three lights.
+Yes, on every surface in the open that isn't clear. Compared on 2026-12-31, on 12 blocks with a hole through them: steel, polished steel, brass, copper, chrome, nickel, glossy and matte paint, bare and varnished oak, plastic and glossy plastic. The same spots were read from the screen in Realistic and in a render, in the three lights that there were then. It wasn't measured again with the light box.
 
 | Most that red, green or blue differs, of 255 | Studio | Workshop | Outdoors |
 |---|---|---|---|
@@ -1207,10 +1213,11 @@ They look smooth with the triangles of the 3D view, also close up, as each corne
 
 With `opacity`, some of the rays go straight through. So clear parts are only see-through, and nothing bends. They cast a light shadow.
 
-Two things only came out in the app:
-
-- **The same `opacity` looks far less clear in a render.** The 3D view mixes colors on the screen, and a render mixes light, where a quarter of a bright surface is a lot. `clearFor` in `room.ts` works out an opacity and a color that come out the same, for a part lit from above in front of the plain background, seen through its front and its back.
-  - Elsewhere that is only close. Compared in Studio on 2026-12-31, on blocks of clear, tinted and frosted acrylic and of glass, red, green or blue was at most 11 of 255 off on top, and 30 on upright sides. Frosted acrylic is the one that differs most, as its bright back shows through more.
+- **The same `opacity` looks far less clear in a render.** The 3D view mixes colors as they are on the screen, and a render mixes light, where a quarter of a bright surface is a lot. In the white light box, clear acrylic came out milky and nearly solid over a dark color. So with a clear part, `compose.ts` mixes the parts and the background as the 3D view does.
+  - What is behind a clear part, such as its own back or another part, is still mixed as light. So that shows through less than in the 3D view.
+  - **Glass that bends light was tried, and doesn't work here.** Every ray ends somewhere in the white box, so all of the part counts as solid, and the chosen color doesn't show through it at all.
+  - **Over white, clear and frosted acrylic nearly disappear.** They mirror a white box and stand in front of white. Another background color helps, or tinted acrylic.
+  - **Clear parts have hardly any reflections to see,** as in the 3D view: a reflection counts only as much as the part covers.
 - **Some grain stayed on clear parts, whatever the samples.** The two pictures that guide the denoiser had grain there too, as every ray goes through or stops by chance. `guides.ts` now draws those two without grain if anything is clear.
 
 ### Browsers

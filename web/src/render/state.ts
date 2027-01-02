@@ -47,6 +47,8 @@ interface RenderState {
   size: Size | undefined;
   samples: number;
   denoise: boolean;
+  /** The color behind the parts, if it isn't the gray of the 3D view. */
+  background: string | undefined;
 }
 
 /** What was chosen last. It belongs to the person and the computer, and is never in a file. */
@@ -54,10 +56,12 @@ export const SNAPSHOT = "everydaycad.snapshot";
 
 function keptSettings() {
   const kept = read(SNAPSHOT);
-  const { samples, denoise } = isObject(kept) ? kept : {};
+  const { samples, denoise, background } = isObject(kept) ? kept : {};
   return {
     samples: SAMPLES.find((each) => each === samples) ?? 64,
     denoise: denoise !== false,
+    background:
+      typeof background === "string" && /^#[\da-f]{6}$/.test(background) ? background : undefined,
   };
 }
 
@@ -69,9 +73,10 @@ export const useRender = create<RenderState>(() => ({
   size: undefined,
   ...keptSettings(),
 }));
-useRender.subscribe(({ samples, denoise }, before) => {
-  if (samples !== before.samples || denoise !== before.denoise)
-    write(SNAPSHOT, { samples, denoise });
+useRender.subscribe(({ samples, denoise, background }, before) => {
+  const isNew =
+    samples !== before.samples || denoise !== before.denoise || background !== before.background;
+  if (isNew) write(SNAPSHOT, { samples, denoise, background });
 });
 
 /** From Start on, until it is closed. */

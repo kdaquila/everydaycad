@@ -342,7 +342,7 @@ def test_what_works_on_a_mesh(make: Make, tmp_path: Path):
     for cut in cuts:
         picture = model.picture(tmp_path / "a.png", parts=[part], cut=cut)
         assert picture.stat().st_size > 2000
-    model.picture(tmp_path / "a.png", close_up=part, light="studio")
+    model.picture(tmp_path / "a.png", close_up=part, realistic=True)
     assert not model.problems
 
     part.remove(dependents="remove")

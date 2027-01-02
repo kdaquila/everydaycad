@@ -3,7 +3,6 @@ import { create } from "zustand";
 
 import { partsAround } from "@/section/shown";
 
-import type { Light } from "./looks";
 import {
   between,
   fit,
@@ -33,10 +32,9 @@ export interface View {
   /** The id of the saved camera that it looks through, or is on its way to. Whatever moves the view
    * leaves it. Without one, the view is free. */
   camera?: string;
-  /** With "realistic" you see what the parts look like in real life, in the light that was picked. */
+  /** With "realistic" you see what the parts look like in real life, in a light box. */
   shading: "simple" | "realistic";
-  light: Light;
-  /** How far all of that light is turned around the vertical axis, in degrees, counterclockwise from above. */
+  /** How far the lamps of that are turned around the vertical axis, in degrees, counterclockwise from above. */
   lightAngle: number;
   /** Whether the edges of the parts are drawn as lines. */
   edges: boolean;
@@ -54,7 +52,6 @@ export const useView = create<View>(() => ({
   facing: false,
   aspect: 1,
   shading: "simple",
-  light: "studio",
   lightAngle: 0,
   edges: true,
   edgeStrength: 1,

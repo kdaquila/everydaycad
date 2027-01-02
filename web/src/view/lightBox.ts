@@ -1,6 +1,6 @@
 import { Color, Vector3 } from "three";
 
-import type { BoxLight } from "./looks";
+import { box, filmic as curveNumbers } from "./looks";
 
 /*
  * The light of a product photo: a white box around the part, with one dark opening where the camera
@@ -8,31 +8,18 @@ import type { BoxLight } from "./looks";
  * opening, and that is what makes it look like metal.
  *
  * It is worked out as what there is to see from the middle of the box, so the part is as if it were
- * very small in there. The box is 2 wide, high and deep, whatever unit that is.
+ * very small in there. The box is 2 wide, high and deep, whatever unit that is. `light_box.py` does
+ * the same for pictures from Python. The numbers are in `looks.json`: how far each lamp is to the side
+ * of the way to the camera, in degrees, counterclockwise from above, how far it is from the middle,
+ * sideways and up, and its size.
  */
 
 /** How much of the light the walls give back. */
-const WHITE = 0.8;
+const WHITE = box.white;
 /** Each wall is worked out in this many squares across. */
 const SQUARES = 8;
 /** How often light goes on from one wall to the next. What is left after that is under 1%. */
 const ROUNDS = 16;
-
-interface Lamp {
-  /** How far to the side of the way to the camera, in degrees, counterclockwise from above. */
-  aside: number;
-  /** How far from the middle, sideways and up. */
-  away: number;
-  up: number;
-  width: number;
-  height: number;
-  glow: number;
-}
-const LAMPS: readonly Lamp[] = [
-  { aside: 252.6, away: 0.847, up: 0.27, width: 0.327, height: 1.327, glow: 3.83 },
-  { aside: 105.1, away: 0.866, up: 0.268, width: 0.237, height: 1.416, glow: 15.26 },
-  { aside: 22.9, away: 0.828, up: 0.255, width: 0.185, height: 1.429, glow: 8.88 },
-];
 
 export interface Axes {
   right: Vector3;
@@ -55,7 +42,7 @@ const UP = new Vector3(0, 0, 1);
 /** The lamps, turned around the part by the angle in degrees. They stay upright when the camera tilts. */
 function stripsFor({ right }: Axes, angle: number): Strip[] {
   const toCamera = new Vector3(right.y, -right.x, 0).normalize();
-  return LAMPS.map(({ aside, away, up, width, height, glow }) => {
+  return box.lamps.map(({ aside, away, up, width, height, glow }) => {
     const out = toCamera.clone().applyAxisAngle(UP, ((aside + angle) * Math.PI) / 180);
     return {
       middle: out.clone().multiplyScalar(away).setZ(up),
@@ -199,27 +186,18 @@ export function lightBox(axes: Axes, angle = 0): LightBox {
 }
 
 /**
- * How light is turned into colors for the screen. ACES, which the other lights have, turns dark yellow
- * red. This is like the Filmic view in Blender: red, green and blue each go through the same curve by
- * themselves. It was measured there, and the numbers are a fit that is off by less than 1 of 255.
+ * How light is turned into colors for the screen. This is like the Filmic view in Blender: red, green
+ * and blue each go through the same curve by themselves, so dark yellow doesn't turn red. It was
+ * measured there, and the numbers are a fit that is off by less than 1 of 255. `middle` and `half` are
+ * doublings of the light, which the powers get as -1 to 1, and the first power is that of 0.
+ *
+ * The curve alone shows a white sheet as light gray. So all is made `brighter` in the end, by the same
+ * factor for every color, so that none of them shifts.
  */
-export const FILMIC = {
-  exposure: 2,
-  /** Of the light, in doublings, from -1 to 1. */
-  middle: -1.75,
-  half: 8.25,
-  /** What comes out is already as written for a screen. The first is for the power of 0. */
-  powers: [0.28395, 0.88057, 0.82377, -0.54866, -1.37851, 0.16191, 1.17025, 0.00733, -0.40108],
-};
+export const FILMIC = curveNumbers;
 
-/**
- * How much brighter the finished picture is made. With the second, the white ground comes out as pure
- * white, as in most product photos. All colors get brighter by the same factor, so none of them shifts.
- */
-export const WHITE_POINT: Record<BoxLight, number> = { lightBox: 1, whiteLightBox: 1.3 };
-
-/** The same in numbers. It gives back amounts of light, as `toneMapped` does for ACES. */
-export function filmic(light: Color, white = 1) {
+/** The same in numbers. It gives back amounts of light. */
+export function filmic(light: Color, brighter = FILMIC.brighter) {
   const { exposure, middle, half, powers } = FILMIC;
   const curve = (part: number) => {
     const stops = Math.log2(Math.max((part * exposure) / 0.18, 1e-10));
@@ -228,15 +206,15 @@ export function filmic(light: Color, white = 1) {
     return Math.min(Math.max(shown, 0), 1);
   };
   const shown = new Color(curve(light.r), curve(light.g), curve(light.b)).convertSRGBToLinear();
-  return new Color().fromArray(shown.toArray().map((part) => Math.min(part * white, 1)));
+  return new Color().fromArray(shown.toArray().map((part) => Math.min(part * brighter, 1)));
 }
 
 /** How much light a surface has to send out to be just white. */
-export function lightForWhite(white: number) {
+export function lightForWhite() {
   let [low, high] = [0, 16];
   for (let round = 0; round < 40; round++) {
     const middle = (low + high) / 2;
-    if (filmic(new Color(middle, middle, middle), white).r < 1) low = middle;
+    if (filmic(new Color(middle, middle, middle)).r < 1) low = middle;
     else high = middle;
   }
   return high;
