@@ -2,7 +2,10 @@ import numbers from "../../../engine/src/everydaycad/looks.json";
 
 /* The light for Realistic. `looks.py` reads the same numbers. How materials look is in `state/materials.ts`. */
 
-export type Light = keyof typeof numbers.lights;
+/** A room that is far away, and so stays as it is when the view turns. */
+export type RoomLight = keyof typeof numbers.lights;
+/** The light box goes with the camera. It is worked out in `lightBox.ts`. */
+export type Light = RoomLight | "lightBox";
 export const { exposure } = numbers;
 
 export interface Panel {
@@ -15,7 +18,7 @@ export interface Lighting {
   sun: { color: string; strength: number; from: number[] };
   panels: Panel[];
 }
-export const lights: Record<Light, Lighting> = numbers.lights;
+export const lights: Record<RoomLight, Lighting> = numbers.lights;
 
 /** Whether dark lines would get lost on it. They do sooner on what is see-through, as they are also beside it. */
 export function isDark(color: string, opacity = 1) {

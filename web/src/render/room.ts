@@ -1,6 +1,7 @@
 import { Color, Matrix3, Matrix4, Vector3 } from "three";
 
-import { exposure, type Light, lights } from "@/view/looks";
+import { type Axes, lightBox } from "@/view/lightBox";
+import { exposure, lights, type RoomLight } from "@/view/looks";
 import { radians, sunOf, UP } from "@/view/realMaterial";
 
 /* The light of a render, from the same numbers as in the 3D view. */
@@ -20,7 +21,7 @@ export interface Room {
 }
 
 /** The glowing panels all round, and the sun, as one picture. All of it is turned by the angle, in degrees. */
-export function pictureOfRoom(preset: Light, angle = 0): Room {
+export function pictureOfRoom(preset: RoomLight, angle = 0): Room {
   const { around, panels } = lights[preset];
   const walls = panels.map(({ size, at, glow }) => {
     const middle = new Vector3().fromArray(at);
@@ -76,6 +77,27 @@ export function pictureOfRoom(preset: Light, angle = 0): Room {
   const glow = sun.color.toArray().map((part) => (part * sun.intensity) / sizeOfSun);
   for (const pixel of inSun) add(pixel, glow, look(pixel));
   return { picture, width: WIDTH, height: HEIGHT, onGround };
+}
+
+/**
+ * What there is to see all round in the light box, for a camera. The camera itself doesn't see the
+ * lamps, so it gets a picture of the walls alone.
+ */
+export function pictureOfLightBox(axes: Axes, angle = 0) {
+  const { from, wall } = lightBox(axes, angle);
+  const toward = new Vector3();
+  const [all, walls] = [from, wall].map((see) => {
+    const picture = new Float32Array(WIDTH * HEIGHT * 4);
+    for (let pixel = 0; pixel < WIDTH * HEIGHT; pixel++) {
+      const up = ((Math.floor(pixel / WIDTH) + 0.5) / HEIGHT - 0.5) * Math.PI;
+      const round = (((pixel % WIDTH) + 0.5) / WIDTH - 0.5) * 2 * Math.PI;
+      toward.set(Math.cos(round) * Math.cos(up), Math.sin(up), Math.sin(round) * Math.cos(up));
+      picture.fill(see(toward), pixel * 4, pixel * 4 + 3);
+      picture[pixel * 4 + 3] = 1;
+    }
+    return picture;
+  });
+  return { all: all!, walls: walls!, width: WIDTH, height: HEIGHT };
 }
 
 const { max } = Math;

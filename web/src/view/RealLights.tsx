@@ -4,7 +4,8 @@ import { Box3, type DirectionalLight, Object3D, Sphere, Vector3 } from "three";
 
 import type { ShownPart } from "@/model/open";
 
-import { makeRoom, radians, sunOf } from "./realMaterial";
+import { axes } from "./orbit";
+import { makeLightBox, makeRoom, radians, sheetColor, sunOf, tone } from "./realMaterial";
 import { useView } from "./view";
 
 const SHADOW_PIXELS = 2048;
@@ -32,6 +33,7 @@ export function RealLights({ parts }: { parts: ShownPart[] }) {
 
   useEffect(() => {
     const { gl, scene } = get();
+    if (light === "lightBox") return undefined;
     const room = makeRoom(gl, light);
     scene.environment = room.texture;
     invalidate();
@@ -44,9 +46,38 @@ export function RealLights({ parts }: { parts: ShownPart[] }) {
   // The room stays as it is, so that turning it is quick.
   useLayoutEffect(() => {
     const { scene } = get();
-    scene.environmentRotation.z = radians(angle);
+    scene.environmentRotation.z = light === "lightBox" ? 0 : radians(angle);
     invalidate();
-  }, [get, angle, invalidate]);
+  }, [get, light, angle, invalidate]);
+
+  // The light box goes with the camera, so it is made anew whenever that turns.
+  useLayoutEffect(() => {
+    if (light !== "lightBox") return undefined;
+    const { gl, scene } = get();
+    const box = makeLightBox(gl);
+    let last = "";
+    function follow() {
+      const { pose, lightAngle } = useView.getState();
+      const now = [pose.yaw, pose.pitch, pose.roll ?? 0, lightAngle].join();
+      if (now === last) return;
+      last = now;
+      scene.environment = box.turnTo(axes(pose), lightAngle);
+      invalidate();
+    }
+    follow();
+    const stop = useView.subscribe(follow);
+    const before = scene.background;
+    scene.background = sheetColor();
+    tone.isFilmic.value = true;
+    return () => {
+      stop();
+      tone.isFilmic.value = false;
+      scene.background = before;
+      scene.environment = null;
+      box.dispose();
+      invalidate();
+    };
+  }, [get, light, invalidate]);
 
   const around = useMemo(() => measure(parts), [parts]);
   const { toward, color, intensity } = useMemo(() => sunOf(light, angle), [light, angle]);

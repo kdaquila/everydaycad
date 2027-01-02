@@ -1,10 +1,11 @@
 import { loadDenoiser } from "oidn-webgpu";
 import { CustomToneMapping, LinearSRGBColorSpace } from "three";
-import { acesFilmicToneMapping, sRGBTransferOETF } from "three/tsl";
-import { WebGPURenderer } from "three/webgpu";
+import { acesFilmicToneMapping, log2, max, sRGBTransferOETF, vec3 } from "three/tsl";
+import { type Node, WebGPURenderer } from "three/webgpu";
 import { type SampleCounts, WebGPUPathTracer } from "three-gpu-pathtracer/webgpu";
 import { GenerateMeshBVHWorker } from "three-mesh-bvh/worker";
 
+import { FILMIC } from "@/view/lightBox";
 import { exposure } from "@/view/looks";
 
 import { Denoiser } from "./guides";
@@ -48,7 +49,21 @@ export interface Tracing {
   end: () => void;
 }
 
-async function makeRenderer({ width, height }: Subject) {
+/** `filmic` of `lightBox.ts`, for the graphics chip. What comes out is as written for a screen. */
+function filmicToneMapping(light: Node, bright: Node) {
+  // The types of three.js don't say what these two are.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  const lit = (light as Node<"vec3">).mul(bright as Node<"float">);
+  const stops = log2(max(lit.div(0.18), 1e-10));
+  const at = stops.sub(FILMIC.middle).div(FILMIC.half).clamp(-1, 1);
+  const shown = FILMIC.powers.reduceRight<Node<"vec3">>(
+    (sum, power) => sum.mul(at).add(power),
+    vec3(0),
+  );
+  return shown.clamp(0, 1);
+}
+
+async function makeRenderer({ width, height, light: preset }: Subject) {
   const adapter = await navigator.gpu.requestAdapter();
   if (!adapter) throw new Error("The browser doesn't offer a graphics chip.");
   const { maxBufferSize, maxStorageBufferBindingSize } = adapter.limits;
@@ -63,12 +78,15 @@ async function makeRenderer({ width, height }: Subject) {
   // As in `realMaterial`, light is turned into colors for the screen here, for the whole picture.
   // The renderer would leave out the second step, as the 3D view switches it off for the page.
   renderer.library.addToneMapping(
-    (light, bright) => sRGBTransferOETF(acesFilmicToneMapping(light, bright)),
+    (light, bright) =>
+      preset === "lightBox"
+        ? filmicToneMapping(light, bright)
+        : sRGBTransferOETF(acesFilmicToneMapping(light, bright)),
     CustomToneMapping,
   );
   renderer.toneMapping = CustomToneMapping;
   renderer.outputColorSpace = LinearSRGBColorSpace;
-  renderer.toneMappingExposure = exposure;
+  renderer.toneMappingExposure = preset === "lightBox" ? FILMIC.exposure : exposure;
   return renderer;
 }
 

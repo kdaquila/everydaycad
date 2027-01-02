@@ -16,7 +16,7 @@ import { expect, test } from "vite-plus/test";
 import { boxForTest } from "@/section/solidsForTest";
 import { lookOf } from "@/state/materials";
 import { rodForTest } from "@/thread/rodForTest";
-import type { Light } from "@/view/looks";
+import type { RoomLight } from "@/view/looks";
 import { linear, sunOf } from "@/view/realMaterial";
 
 import { clearFor, lightFor, pictureOfRoom, toneMapped } from "./room";
@@ -57,7 +57,7 @@ const apart = (one: Color, two: Color) =>
     }),
   );
 
-test.each<[Light, number]>([
+test.each<[RoomLight, number]>([
   ["studio", 0],
   ["workshop", 0],
   ["outdoors", 0],
@@ -97,7 +97,7 @@ test("a color comes out of the picture as it went in", () => {
   }
 });
 
-test.each<Light>(["studio", "workshop", "outdoors"])(
+test.each<RoomLight>(["studio", "workshop", "outdoors"])(
   "in %s, the empty ground can't be told from the background",
   (light) => {
     const made = makeScene(subject({ light }));
@@ -114,21 +114,21 @@ const screen = (light: Color) => toneMapped(light).convertLinearToSRGB();
 
 const rooms = new Map<string, ReturnType<typeof pictureOfRoom>>();
 /** The same picture for every look at a room, as it takes a while to work out. */
-function roomOf(light: Light, angle: number) {
+function roomOf(light: RoomLight, angle: number) {
   const known = rooms.get(`${light} ${angle}`) ?? pictureOfRoom(light, angle);
   rooms.set(`${light} ${angle}`, known);
   return known;
 }
 
 /** The light of the room from one way, as a part mirrors it. */
-function roomToward(light: Light, toward: Vector3, angle = 0) {
+function roomToward(light: RoomLight, toward: Vector3, angle = 0) {
   const { picture, width, height } = roomOf(light, angle);
   const row = Math.floor((Math.asin(toward.y) / Math.PI + 0.5) * height);
   const column = Math.floor((Math.atan2(toward.z, toward.x) / (2 * Math.PI) + 0.5) * width);
   return new Color().fromArray(picture, (row * width + (column % width)) * 4);
 }
 
-test.each<Light>(["studio", "workshop", "outdoors"])(
+test.each<RoomLight>(["studio", "workshop", "outdoors"])(
   "in %s, an upright side of brass mirrors the room below and not the dark ground",
   (light) => {
     // Only what the camera looks at itself can be the ground. This can't be tried without a graphics

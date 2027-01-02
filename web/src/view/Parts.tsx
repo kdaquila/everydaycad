@@ -51,7 +51,7 @@ import {
   NEAREST,
   PUSHED,
 } from "./seenThrough";
-import { linear, realMaterial, wear } from "./realMaterial";
+import { linear, realMaterial, tone, wear } from "./realMaterial";
 import { RealLights } from "./RealLights";
 import { themeColor } from "./themeColor";
 import { striped } from "./stripes";
@@ -193,8 +193,8 @@ function makeMaterials(
       }),
     };
     return [
-      inWires ?? realMaterial(undefined, { ...surface, visible: !isGone }),
-      realMaterial(undefined, surface),
+      inWires ?? realMaterial(undefined, { ...surface, visible: !isGone }, tone),
+      realMaterial(undefined, surface, tone),
       new MeshLambertMaterial({ ...options, ...glowing("selected-face") }),
       new MeshLambertMaterial({ ...options, ...glowing("doomed-face") }),
     ];

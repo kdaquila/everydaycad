@@ -17,6 +17,7 @@ const LIGHTS: [Light, string][] = [
   ["studio", "Studio"],
   ["workshop", "Workshop"],
   ["outdoors", "Outdoors"],
+  ["lightBox", "Light box"],
 ];
 
 const row =

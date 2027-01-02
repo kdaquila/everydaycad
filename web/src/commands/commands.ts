@@ -1523,6 +1523,11 @@ const list = [
     name: "Outdoor light",
     help: "For Realistic. Low sun and a blue sky.",
   }),
+  lighting({
+    id: "lightBox",
+    name: "Light box",
+    help: "For Realistic. White all round, as for a product photo, with one dark opening behind the camera.",
+  }),
   {
     id: "snapshot",
     name: "Take snapshot",

@@ -31,7 +31,7 @@ import type { measure } from "@/view/RealLights";
 import { loadThread, onThread, type ThreadPictures } from "@/view/threadPictures";
 import { closeFaces, deepGrooves, type RoundThread, threadsOn } from "@/view/threadGrooves";
 
-import { clearFor, lightFor, pictureOfRoom } from "./room";
+import { clearFor, lightFor, pictureOfLightBox, pictureOfRoom } from "./room";
 
 /** All that a render needs to know. Nothing in it changes while it is being made. */
 export interface Subject {
@@ -45,6 +45,8 @@ export interface Subject {
   around: NonNullable<ReturnType<typeof measure>>;
   /** The color behind the parts, as written for a screen. */
   background: string;
+  /** Without it, the parts float in the light box. */
+  hasSheet?: boolean;
   width: number;
   height: number;
 }
@@ -152,7 +154,12 @@ function tangentsOf(
  * metal shows little else, so its upright sides would come out nearly black. They mirror the room
  * instead, as in the 3D view. Light passes through it from below, for the same reason.
  */
-function groundOf(color: Color, camera: PerspectiveCamera | OrthographicCamera, pose: Pose) {
+function groundOf(
+  color: Color,
+  camera: PerspectiveCamera | OrthographicCamera,
+  pose: Pose,
+  shape: BufferGeometry = new PlaneGeometry(),
+) {
   const surface = new MeshPhysicalNodeMaterial({
     color,
     roughness: 1,
@@ -172,7 +179,39 @@ function groundOf(color: Color, camera: PerspectiveCamera | OrthographicCamera, 
   const toCamera = camera instanceof OrthographicCamera ? toward : `normalize(${from} - ${hit})`;
   const isSeen = `select(0.0, 1.0, distance(graphView, ${toCamera}) < 1e-3)`;
   Object.assign(surface, { opacityNode: new ExpressionNode(isSeen, "float") });
-  return new Mesh(new PlaneGeometry(), surface);
+  return new Mesh(shape, surface);
+}
+
+/** How much light the sheet gives back. */
+const SHEET = 0.8;
+
+/**
+ * The white sheet of the light box. It lies under the parts and curves up behind them. Sizes are in
+ * radii of the ball around the parts, x is away from the camera, and y is to its left.
+ */
+function sheetShape() {
+  const [STEPS, BEND, CURVE, FAR] = [32, 3, 4, 200];
+  const rows = [
+    [-FAR, 0, 0],
+    ...Array.from({ length: STEPS + 1 }, (_, step) => {
+      const turned = (step / STEPS) * (Math.PI / 2);
+      return [BEND + CURVE * Math.sin(turned), CURVE * (1 - Math.cos(turned)), turned];
+    }),
+    [BEND + CURVE, FAR, Math.PI / 2],
+  ];
+  const [positions, normals, triangles]: number[][] = [[], [], []];
+  rows.forEach(([away, up, turned], row) => {
+    for (const side of [-FAR, FAR]) {
+      positions!.push(away!, side, up!);
+      normals!.push(-Math.sin(turned!), 0, Math.cos(turned!));
+    }
+    const at = row * 2;
+    if (row) triangles!.push(at - 2, at, at - 1, at - 1, at, at + 1);
+  });
+  return new BufferGeometry()
+    .setAttribute("position", new BufferAttribute(new Float32Array(positions!), 3))
+    .setAttribute("normal", new BufferAttribute(new Float32Array(normals!), 3))
+    .setIndex(triangles!);
 }
 
 function cameraOf({ pose, isOrthographic, around, width, height }: Subject) {
@@ -207,21 +246,33 @@ function seenThrough(look: Look, onGround: Color, behind: Color): Look {
   return { ...look, opacity, color: `#${hex}` };
 }
 
-/** A scene of its own, as the 3D view changes its shaders and mixes colors in its own way. */
-export function makeScene(subject: Subject, thread?: ThreadPictures) {
-  const { parts, light, lightAngle, around, background } = subject;
-  const scene = new Scene();
-  const camera = cameraOf(subject);
-  const { picture, width, height, onGround } = pictureOfRoom(light, lightAngle);
+/** A picture of what there is to see all round. */
+function allRound(picture: Float32Array<ArrayBuffer>, width: number, height: number) {
   const room = new DataTexture(picture, width, height, RGBAFormat, FloatType);
   room.mapping = EquirectangularReflectionMapping;
   room.minFilter = room.magFilter = LinearFilter;
   room.wrapS = RepeatWrapping;
   room.needsUpdate = true;
-  scene.environment = room;
+  return room;
+}
 
+/** A scene of its own, as the 3D view changes its shaders and mixes colors in its own way. */
+export function makeScene(subject: Subject, thread?: ThreadPictures) {
+  const { parts, light, lightAngle, around, background } = subject;
+  const scene = new Scene();
+  const camera = cameraOf(subject);
   const behind = lightFor(linear(background));
-  scene.background = behind;
+  let onGround: Color | undefined;
+  if (light === "lightBox") {
+    const { all, walls, width, height } = pictureOfLightBox(axes(subject.pose), lightAngle);
+    scene.environment = allRound(all, width, height);
+    scene.background = allRound(walls, width, height);
+  } else {
+    const room = pictureOfRoom(light, lightAngle);
+    onGround = room.onGround;
+    scene.environment = allRound(room.picture, room.width, room.height);
+    scene.background = behind;
+  }
 
   // Threads that are the same share their grooves. The tracer sorts those as well, so they aren't the ones of the 3D view.
   const made = new Map<string, BufferGeometry>();
@@ -234,7 +285,7 @@ export function makeScene(subject: Subject, thread?: ThreadPictures) {
     if (!solid.triangles.length) continue;
     const grooved = closeFaces(solid, new Matrix4(), camera, subject.height);
     const { smooth, threaded } = shapesOf(solid, grooved);
-    const seen = look.opacity < 1 ? seenThrough(look, onGround, behind) : look;
+    const seen = look.opacity < 1 && onGround ? seenThrough(look, onGround, behind) : look;
     if (smooth) scene.add(new Mesh(smooth, surfaceOf(seen)));
     if (threaded) scene.add(new Mesh(threaded, surfaceOf(seen, thread)));
     const threads = threadsOn(solid, grooved);
@@ -252,7 +303,14 @@ export function makeScene(subject: Subject, thread?: ThreadPictures) {
   const isFromAbove = subject.isOrthographic
     ? axes(subject.pose).back.z > -1e-6
     : camera.position.z > floor;
-  if (isFromAbove) {
+  if (isFromAbove && !onGround && subject.hasSheet !== false) {
+    const sheet = groundOf(new Color(SHEET, SHEET, SHEET), camera, subject.pose, sheetShape());
+    sheet.position.set(around.center.x, around.center.y, floor);
+    const { right } = axes(subject.pose);
+    sheet.rotation.z = Math.atan2(right.x, -right.y);
+    sheet.scale.setScalar(around.radius);
+    scene.add(sheet);
+  } else if (isFromAbove && onGround) {
     const { r, g, b } = behind.clone().multiplyScalar(Math.PI);
     const color = new Color(r / onGround.r, g / onGround.g, b / onGround.b);
     const ground = groundOf(color, camera, subject.pose);
