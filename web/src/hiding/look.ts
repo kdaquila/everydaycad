@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 
 import type { EcadDocument } from "@/format";
-import { atWork, partsAt, useAtWork } from "@/model/twins";
+import { atWork, partsNeeded, useAtWork } from "@/model/twins";
 import { type Belonging, belongingIn } from "@/state/belonging";
 import { usedUp, wholeOf } from "@/state/combining";
 
@@ -14,9 +14,9 @@ import { kindOf } from "./steps";
  * shows, or you couldn't see what you do. It is hidden again once that is finished.
  */
 
-/** The parts that this work is about, and what they are pieces of. */
+/** The parts that this work needs, and what they are pieces of. */
 const worked = (document: EcadDocument, work: string) =>
-  [...partsAt(document, work)].flatMap((id) => [id, wholeOf(document, id)]);
+  [...partsNeeded(document, work)].flatMap((id) => [id, wholeOf(document, id)]);
 
 /** The parts that the open tool or sketch works on. */
 export function partsAtWork() {

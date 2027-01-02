@@ -5,7 +5,7 @@ import { useBlend } from "@/blend/state";
 import { useCombine } from "@/combining/state";
 import { useDuplicate } from "@/duplicating/state";
 import { useExtrude } from "@/extrude/state";
-import type { EcadDocument, EcadFile } from "@/format";
+import type { EcadDocument, EcadFile, Step } from "@/format";
 import { useGrouping } from "@/grouping/state";
 import { useHole } from "@/hole/state";
 import { useJoint } from "@/joint/state";
@@ -13,6 +13,7 @@ import { useLoft } from "@/loft/state";
 import { useMirroring } from "@/mirror/state";
 import { usePlane } from "@/plane/state";
 import { useQuick } from "@/quick/state";
+import { madeNow } from "@/saving/made";
 import { useShell } from "@/shell/state";
 import { useThread } from "@/thread/state";
 import { useSketch } from "@/sketch/state";
@@ -30,24 +31,29 @@ import { type Picked, useSelection } from "./selection";
  * the list. If that is none of them, it is the original.
  */
 
-/** Steps and parts that these things have to do with, in one text, so that a store can compare it. */
-const idsIn = (thing: object | undefined) =>
-  thing
-    ? [
-        ...new Set(
-          textsIn(thing).flatMap(({ text, field }) =>
-            text.includes("/")
-              ? stepsNamedIn(text).map((id) => `step ${id}`)
-              : PARTS.has(field)
-                ? [`part ${text}`]
-                : // Anything else is a choice such as "cut", which can be the id of a step as well.
-                  field === "id" || STEPS.has(field)
-                  ? [`step ${text}`]
-                  : [],
-          ),
-        ),
-      ].join("\n")
-    : "";
+/** Whether this makes a part of its own, instead of changing one that is there. */
+const isNewPart = (thing: object) => "operation" in thing && thing.operation === "new";
+
+/**
+ * Steps and parts that these things have to do with, in one text, so that a store can compare it. A tool
+ * that makes a new part keeps one in its panel that it would add to or cut, which doesn't count until it
+ * does. What the new part is made from gets a word of its own, as that alone is no work on its part.
+ */
+function idsIn(thing: object | undefined) {
+  if (!thing) return "";
+  const isNew = isNewPart(thing);
+  const used = isNew ? "from" : "step";
+  const ids = textsIn(thing).flatMap(({ text, field }) => {
+    if (text.includes("/")) return stepsNamedIn(text).map((id) => `${used} ${id}`);
+    if (PARTS.has(field)) return isNew ? [] : [`part ${text}`];
+    if (field === "id") return [`step ${text}`];
+    // Anything else is a choice such as "cut", which can be the id of a step as well.
+    return STEPS.has(field) ? [`${used} ${text}`] : [];
+  });
+  // The new part is in the file already, but the panel doesn't say which one it is.
+  const made = isNew ? madeNow() : undefined;
+  return [...new Set(made ? [...ids, `step ${made.id}`] : ids)].join("\n");
+}
 
 const STORES = [
   usePlane,
@@ -112,25 +118,47 @@ export function useAtWork() {
   ]);
 }
 
+/** The steps that the work names with one of these words. */
+function stepsIn({ steps }: EcadDocument, work: string, words: string[]) {
+  const lines = new Set(work.split("\n"));
+  return steps.filter(({ id }) => words.some((word) => lines.has(`${word} ${id}`)));
+}
+
+/** The steps whose faces, edges or lines these use. */
+function usedBy(users: Step[], { steps }: EcadDocument) {
+  const names = users.flatMap((step) => textsIn(step).filter(({ text }) => text.includes("/")));
+  const ids = new Set(names.flatMap(({ text }) => stepsNamedIn(text)));
+  return steps.filter(({ id }) => ids.has(id));
+}
+
+/** The parts that the work names, and those of these steps. */
+const partsOf = (steps: Step[], document: EcadDocument, work: string) =>
+  new Set([
+    ...work.split("\n").flatMap((line) => (line.startsWith("part ") ? [line.slice(5)] : [])),
+    ...steps.flatMap((step) => homeOf(step, document) ?? []),
+  ]);
+
 /** The parts that those have to do with, also by way of a sketch that is on one. */
-export function partsAt(document: EcadDocument, work: string) {
-  const { steps } = document;
-  const ids = new Set(work.split("\n"));
-  const parts = new Set(
-    [...ids].flatMap((id) => (id.startsWith("part ") ? [id.slice("part ".length)] : [])),
-  );
-  const own = steps.filter(({ id }) => ids.has(`step ${id}`));
-  const named = new Set(
-    own.flatMap((step) =>
-      textsIn(step).flatMap(({ text }) => (text.includes("/") ? stepsNamedIn(text) : [])),
-    ),
-  );
-  for (const step of steps) {
-    const isIt = ids.has(`step ${step.id}`) || named.has(step.id);
-    const part = isIt ? homeOf(step, document) : undefined;
-    if (part !== undefined) parts.add(part);
-  }
-  return parts;
+function partsAt(document: EcadDocument, work: string) {
+  const own = stepsIn(document, work, ["step", "from"]);
+  return partsOf([...own, ...usedBy(own, document)], document, work);
+}
+
+/**
+ * The parts that have to be in the view for that. A new part needs those whose faces or edges it uses, but
+ * not one that only has the sketch that it is made from. In an empty part, the sketch says where it goes.
+ */
+export function partsNeeded(document: EcadDocument, work: string) {
+  const own = stepsIn(document, work, ["step"]);
+  const from = [
+    ...stepsIn(document, work, ["from"]),
+    ...usedBy(own.filter(isNewPart), document),
+  ].filter((step) => {
+    const home = homeOf(step, document);
+    return builds(step) || !document.steps.some((each) => each.part === home && builds(each));
+  });
+  const others = own.filter((step) => !isNewPart(step));
+  return partsOf([...own, ...usedBy(others, document), ...from], document, work);
 }
 
 /** Which of these parts to leave out of the view while all are where they were drawn. */

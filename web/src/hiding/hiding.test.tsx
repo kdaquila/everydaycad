@@ -5,12 +5,16 @@ import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 import { useCombine } from "@/combining/state";
 import { commandOf, runCommand, whyNotRun } from "@/commands/commands";
 import { onKeyDown } from "@/commands/shortcuts";
+import { chooseSketch, editExtrude } from "@/extrude/mode";
+import { useExtrude } from "@/extrude/state";
 import type { EcadDocument, EcadFile, Step } from "@/format";
 import { useGrouping } from "@/grouping/state";
+import { useLoft } from "@/loft/state";
 import { ORIGIN_NAMES, originThing } from "@/model/origin";
 import { type Picked, select, useSelection } from "@/model/selection";
 import { partToMove } from "@/move/mode";
 import { shownSketches } from "@/plane/pickBase";
+import { useQuick } from "@/quick/state";
 import { useRender } from "@/render/state";
 import { openedUp, visibleSolids, wholeParts } from "@/section/shown";
 import { boxForTest } from "@/section/solidsForTest";
@@ -300,6 +304,102 @@ test("a choice in a tool isn't taken for a step with that word as its id", () =>
   useCombine.setState({ draft: { ...draft, others: [{ part: "lid" }] } });
   expect(seen()).toEqual(["base", "lid", "pin"]);
   useCombine.setState({ draft: undefined });
+});
+
+const slab = (id: string): Step => ({
+  id: `${id}-slab`,
+  name: `${id} slab`,
+  kind: "extrude",
+  part: id,
+  operation: "new",
+  sketch: `${id}-outline`,
+  extent: { kind: "distance", distance: 5 },
+});
+/** The base and the lid are made here, the lid last. The pin is still empty. */
+const made = (...more: Step[]): EcadFile => {
+  const steps = ["base", "lid"].flatMap((id) => [sketch(`${id}-outline`, id), slab(id)]);
+  return { ...file, documents: [{ ...home, steps: [...steps, sketch("loose"), ...more] }] };
+};
+const TOOLS = [useExtrude, useLoft, useQuick] as const;
+type Operation = "add" | "cut" | "new";
+/** Chooses New part, Add or Cut in the panel that is open. */
+function purpose(operation: Operation) {
+  const { draft: push } = useExtrude.getState();
+  const { draft: loft } = useLoft.getState();
+  const { draft: quick } = useQuick.getState();
+  if (push) useExtrude.setState({ draft: { ...push, operation } });
+  if (loft) useLoft.setState({ draft: { ...loft, operation } });
+  if (quick) useQuick.setState({ draft: { ...quick, operation } });
+}
+const shut = () =>
+  act(() => {
+    useExtrude.setState({ draft: undefined });
+    useLoft.setState({ draft: undefined });
+    useQuick.setState({ draft: undefined });
+  });
+
+test.each([
+  "extrude",
+  "revolve",
+  "sweep",
+  "loft",
+  "quickBox",
+  "quickCylinder",
+  "quickSphere",
+  "quickPipe",
+  "quickCoil",
+] as const)("a hidden part stays hidden while %s makes a new part", (tool) => {
+  open(made());
+  select(part("lid"));
+  run("hidePart");
+  select(thing("loose"));
+  act(() => runCommand(commandOf(tool)));
+  // Without the engine, no sketch has an area that a sweep could start with.
+  if (tool === "sweep") act(() => chooseSketch("loose"));
+  const draft = TOOLS.map((store) => store.getState().draft).find(Boolean);
+  expect(draft).toMatchObject({ operation: "new", part: "lid" });
+  expect(seen()).toEqual(["base", "pin"]);
+  // It follows what is chosen in the panel.
+  for (const operation of ["add", "cut"] as const) {
+    purpose(operation);
+    expect(seen()).toEqual(["base", "lid", "pin"]);
+    purpose("new");
+    expect(seen()).toEqual(["base", "pin"]);
+  }
+  // The same with the switch for all bodies.
+  act(() => runCommand(commandOf("showAll")));
+  useHiding.setState({ off: new Set(["bodies"]) });
+  expect(seen()).toEqual([]);
+  purpose("add");
+  expect(seen()).toEqual(["lid"]);
+  shut();
+  expect(seen()).toEqual([]);
+});
+
+test("a new part shows a hidden one whose face it uses, but not the one that its sketch is on", () => {
+  open(made(sketch("on-lid", "lid", "lid-slab/top"), sketch("in-pin", "pin")));
+  const extrude = (id: string) => {
+    shut();
+    select(thing(id));
+    act(() => runCommand(commandOf("extrude")));
+    purpose("new");
+  };
+  useHiding.setState({ hidden: new Set(["base", "lid", "pin"]) });
+  extrude("on-lid");
+  expect(seen()).toEqual([]);
+  useExtrude.setState(({ draft }) => ({
+    draft: draft && { ...draft, goes: "face", target: "base-slab/top" },
+  }));
+  expect(seen()).toEqual(["base"]);
+  // It goes into the part of its sketch when that is still empty.
+  extrude("in-pin");
+  expect(seen()).toEqual(["pin"]);
+  shut();
+  // A step that is there shows the part that it makes.
+
+  act(() => editExtrude("lid-slab"));
+  expect(seen()).toEqual(["lid"]);
+  shut();
 });
 
 test("a part in an open rigid group shows, and hiding it closes that panel", () => {
