@@ -303,7 +303,8 @@ export function StepMarker({
           : "Drag this to see the document as it was there. Steps after it are left out of the view, and stay in the file."
       }
       className={cn(
-        "group/marker relative z-10 -mx-1.5 scroll-mx-28 flex w-4 shrink-0 cursor-ew-resize touch-none justify-center self-stretch rounded-control",
+        // As high as what is in a tile that also names its part. The tiles themselves fill a high panel.
+        "group/marker relative z-10 -mx-1.5 scroll-mx-28 flex h-21 max-h-full w-4 shrink-0 cursor-ew-resize touch-none justify-center self-start rounded-control",
         isByMouse ? "outline-none" : "focus-visible:outline-link focus-visible:outline-offset-0",
       )}
       onPointerEnter={() => getReady(true)}
