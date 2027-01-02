@@ -1,0 +1,41 @@
+"""The triangles that the 3D view and snapshots show."""
+
+import numpy as np
+import pytest
+
+import everydaycad as ecad
+from everydaycad.api import Part
+from everydaycad.drawing import draw
+
+
+def drawn(model: ecad.Model, part: Part) -> dict[str, np.ndarray]:
+    """The corners of the triangles of each face, by its name."""
+    made = draw(part.id, model.rebuild().parts[part.id])
+    count = made.part.points
+    points = np.frombuffer(made.numbers, np.float32, count * 3).reshape(-1, 3)
+    sizes = [face.triangles for face in made.part.faces]
+    triangles = np.frombuffer(made.numbers, np.uint32, sum(sizes) * 3, count * 24)
+    pieces = np.split(points[triangles.reshape(-1, 3)], np.cumsum(sizes)[:-1])
+    names = [face.name for face in made.part.faces]
+    return dict(zip(names, pieces, strict=True))
+
+
+@pytest.mark.parametrize("fillet", [1, 3])
+def test_a_rounded_rim_has_no_teeth(fillet: float):
+    model = ecad.new("Test")
+    part = model.add_part("Disc")
+    sketch = part.add_sketch("Outline")
+    sketch.circle(100, at=(0, 0))
+    disc = part.extrude(sketch, 10, name="Disc")
+    part.fillet([f"{disc.side('o1')} & {disc.top}"], fillet, name="Rim")
+
+    def gap(at: np.ndarray) -> np.ndarray:
+        """How far places are from the exact fillet."""
+        x, y, z = np.moveaxis(at, -1, 0)
+        out = np.hypot(x, y) - (50 - fillet)
+        return np.abs(np.hypot(out, z - (10 - fillet)) - fillet)
+
+    [rim] = [it for name, it in drawn(model, part).items() if name.startswith("rim")]
+    sides = (rim + np.roll(rim, 1, axis=1)) / 2
+    # A third of a pixel, when the disc is 720 pixels wide.
+    assert max(gap(sides).max(), gap(rim.mean(axis=1)).max()) < 100 / 720 / 3
