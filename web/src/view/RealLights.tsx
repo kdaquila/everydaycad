@@ -4,6 +4,8 @@ import { Box3, type DirectionalLight, Object3D, Sphere, Vector3 } from "three";
 
 import type { ShownPart } from "@/model/open";
 
+import { WHITE_POINT } from "./lightBox";
+import { isBox } from "./looks";
 import { axes } from "./orbit";
 import { makeLightBox, makeRoom, radians, sheetColor, sunOf, tone } from "./realMaterial";
 import { useView } from "./view";
@@ -33,12 +35,13 @@ export function RealLights({ parts }: { parts: ShownPart[] }) {
 
   useEffect(() => {
     const { gl, scene } = get();
-    if (light === "lightBox") return undefined;
+    if (isBox(light)) return undefined;
     const room = makeRoom(gl, light);
     scene.environment = room.texture;
     invalidate();
     return () => {
-      scene.environment = null;
+      // The light box may already be there, as it starts before this ends.
+      if (scene.environment === room.texture) scene.environment = null;
       room.dispose();
     };
   }, [get, light, invalidate]);
@@ -46,13 +49,13 @@ export function RealLights({ parts }: { parts: ShownPart[] }) {
   // The room stays as it is, so that turning it is quick.
   useLayoutEffect(() => {
     const { scene } = get();
-    scene.environmentRotation.z = light === "lightBox" ? 0 : radians(angle);
+    scene.environmentRotation.z = isBox(light) ? 0 : radians(angle);
     invalidate();
   }, [get, light, angle, invalidate]);
 
   // The light box goes with the camera, so it is made anew whenever that turns.
   useLayoutEffect(() => {
-    if (light !== "lightBox") return undefined;
+    if (!isBox(light)) return undefined;
     const { gl, scene } = get();
     const box = makeLightBox(gl);
     let last = "";
@@ -67,11 +70,11 @@ export function RealLights({ parts }: { parts: ShownPart[] }) {
     follow();
     const stop = useView.subscribe(follow);
     const before = scene.background;
-    scene.background = sheetColor();
-    tone.isFilmic.value = true;
+    scene.background = sheetColor(WHITE_POINT[light]);
+    tone.white.value = WHITE_POINT[light];
     return () => {
       stop();
-      tone.isFilmic.value = false;
+      tone.white.value = 0;
       scene.background = before;
       scene.environment = null;
       box.dispose();

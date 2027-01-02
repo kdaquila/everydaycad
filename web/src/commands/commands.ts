@@ -1528,6 +1528,11 @@ const list = [
     name: "Light box",
     help: "For Realistic. White all round, as for a product photo, with one dark opening behind the camera.",
   }),
+  lighting({
+    id: "whiteLightBox",
+    name: "Light box, pure white",
+    help: "For Realistic. The light box, brighter, so that the ground is pure white.",
+  }),
   {
     id: "snapshot",
     name: "Take snapshot",

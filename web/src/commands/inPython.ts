@@ -297,6 +297,7 @@ export const COMMANDS: Record<CommandId, InPython> = {
   workshop: ["Model.picture(light)"],
   outdoors: ["Model.picture(light)"],
   lightBox: why("A trial for now, in the app only."),
+  whiteLightBox: why("A trial for now, in the app only."),
   snapshot: why("Needs the graphics chip of a browser. `Model.picture(light)` is the quick kind."),
   saveCamera: ["Model.add_camera", "Model.picture(camera)"],
   cameras: ["Model.cameras", "Document.cameras"],

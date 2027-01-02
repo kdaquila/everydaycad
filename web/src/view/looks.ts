@@ -5,7 +5,10 @@ import numbers from "../../../engine/src/everydaycad/looks.json";
 /** A room that is far away, and so stays as it is when the view turns. */
 export type RoomLight = keyof typeof numbers.lights;
 /** The light box goes with the camera. It is worked out in `lightBox.ts`. */
-export type Light = RoomLight | "lightBox";
+export type BoxLight = "lightBox" | "whiteLightBox";
+export type Light = RoomLight | BoxLight;
+export const isBox = (light: Light): light is BoxLight =>
+  light === "lightBox" || light === "whiteLightBox";
 export const { exposure } = numbers;
 
 export interface Panel {

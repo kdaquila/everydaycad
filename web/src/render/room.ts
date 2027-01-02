@@ -86,18 +86,22 @@ export function pictureOfRoom(preset: RoomLight, angle = 0): Room {
 export function pictureOfLightBox(axes: Axes, angle = 0) {
   const { from, wall } = lightBox(axes, angle);
   const toward = new Vector3();
+  let onGround = 0;
   const [all, walls] = [from, wall].map((see) => {
     const picture = new Float32Array(WIDTH * HEIGHT * 4);
     for (let pixel = 0; pixel < WIDTH * HEIGHT; pixel++) {
       const up = ((Math.floor(pixel / WIDTH) + 0.5) / HEIGHT - 0.5) * Math.PI;
       const round = (((pixel % WIDTH) + 0.5) / WIDTH - 0.5) * 2 * Math.PI;
       toward.set(Math.cos(round) * Math.cos(up), Math.sin(up), Math.sin(round) * Math.cos(up));
-      picture.fill(see(toward), pixel * 4, pixel * 4 + 3);
+      const light = see(toward);
+      picture.fill(light, pixel * 4, pixel * 4 + 3);
+      if (see === from && toward.z > 0)
+        onGround += light * toward.z * Math.cos(up) * (Math.PI / HEIGHT) * ((2 * Math.PI) / WIDTH);
       picture[pixel * 4 + 3] = 1;
     }
     return picture;
   });
-  return { all: all!, walls: walls!, width: WIDTH, height: HEIGHT };
+  return { all: all!, walls: walls!, onGround, width: WIDTH, height: HEIGHT };
 }
 
 const { max } = Math;

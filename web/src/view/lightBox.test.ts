@@ -1,7 +1,7 @@
 import { Color, Vector3 } from "three";
 import { expect, test } from "vite-plus/test";
 
-import { filmic, lightBox } from "./lightBox";
+import { lightForWhite, WHITE_POINT, filmic, lightBox } from "./lightBox";
 import { axes } from "./orbit";
 
 const poseOf = (yaw: number, pitch: number) =>
@@ -41,4 +41,16 @@ test.each([
   const light = (0.18 * 2 ** stops) / 2; // The light box is made twice as bright.
   const { r } = filmic(new Color(light, light, light)).convertLinearToSRGB();
   expect(Math.abs(r - shown)).toBeLessThan(0.004);
+});
+
+test("the brighter one makes the ground just white, and no color shifts", () => {
+  const white = WHITE_POINT.whiteLightBox;
+  const light = lightForWhite(white);
+  expect(filmic(new Color(light, light, light), white).r).toBeCloseTo(1);
+  expect(filmic(new Color(light, light, light).multiplyScalar(0.9), white).r).toBeLessThan(1);
+
+  const brass = new Color(0.4, 0.25, 0.04);
+  const [plain, brighter] = [filmic(brass), filmic(brass, white)];
+  for (const part of ["r", "g", "b"] as const)
+    expect(brighter[part] / plain[part]).toBeCloseTo(white);
 });

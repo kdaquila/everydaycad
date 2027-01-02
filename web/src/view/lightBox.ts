@@ -1,5 +1,7 @@
 import { Color, Vector3 } from "three";
 
+import type { BoxLight } from "./looks";
+
 /*
  * The light of a product photo: a white box around the part, with one dark opening where the camera
  * looks in, and three upright strip lamps. Shiny metal mirrors the white, the lamps and the dark
@@ -210,8 +212,14 @@ export const FILMIC = {
   powers: [0.28395, 0.88057, 0.82377, -0.54866, -1.37851, 0.16191, 1.17025, 0.00733, -0.40108],
 };
 
+/**
+ * How much brighter the finished picture is made. With the second, the white ground comes out as pure
+ * white, as in most product photos. All colors get brighter by the same factor, so none of them shifts.
+ */
+export const WHITE_POINT: Record<BoxLight, number> = { lightBox: 1, whiteLightBox: 1.3 };
+
 /** The same in numbers. It gives back amounts of light, as `toneMapped` does for ACES. */
-export function filmic(light: Color) {
+export function filmic(light: Color, white = 1) {
   const { exposure, middle, half, powers } = FILMIC;
   const curve = (part: number) => {
     const stops = Math.log2(Math.max((part * exposure) / 0.18, 1e-10));
@@ -219,5 +227,17 @@ export function filmic(light: Color) {
     const shown = powers.reduceRight((sum, power) => sum * at + power, 0);
     return Math.min(Math.max(shown, 0), 1);
   };
-  return new Color(curve(light.r), curve(light.g), curve(light.b)).convertSRGBToLinear();
+  const shown = new Color(curve(light.r), curve(light.g), curve(light.b)).convertSRGBToLinear();
+  return new Color().fromArray(shown.toArray().map((part) => Math.min(part * white, 1)));
+}
+
+/** How much light a surface has to send out to be just white. */
+export function lightForWhite(white: number) {
+  let [low, high] = [0, 16];
+  for (let round = 0; round < 40; round++) {
+    const middle = (low + high) / 2;
+    if (filmic(new Color(middle, middle, middle), white).r < 1) low = middle;
+    else high = middle;
+  }
+  return high;
 }

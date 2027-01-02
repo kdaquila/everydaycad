@@ -24,7 +24,8 @@ import { ExpressionNode, MeshPhysicalNodeMaterial } from "three/webgpu";
 import { type Solid, threadStart } from "@/server/shapes";
 import { place } from "@/view/Camera";
 import type { Look } from "@/state/materials";
-import type { Light } from "@/view/looks";
+import { lightForWhite, WHITE_POINT } from "@/view/lightBox";
+import { isBox, type Light } from "@/view/looks";
 import { axes, type Pose } from "@/view/orbit";
 import { layersOf, linear } from "@/view/realMaterial";
 import type { measure } from "@/view/RealLights";
@@ -263,8 +264,13 @@ export function makeScene(subject: Subject, thread?: ThreadPictures) {
   const camera = cameraOf(subject);
   const behind = lightFor(linear(background));
   let onGround: Color | undefined;
-  if (light === "lightBox") {
-    const { all, walls, width, height } = pictureOfLightBox(axes(subject.pose), lightAngle);
+  let sheetWhite = SHEET;
+  if (isBox(light)) {
+    const box = pictureOfLightBox(axes(subject.pose), lightAngle);
+    const { all, walls, width, height } = box;
+    // A little more than needed, so that no grain shows in the white.
+    if (light === "whiteLightBox")
+      sheetWhite = (1.05 * lightForWhite(WHITE_POINT[light]) * Math.PI) / box.onGround;
     scene.environment = allRound(all, width, height);
     scene.background = allRound(walls, width, height);
   } else {
@@ -304,7 +310,12 @@ export function makeScene(subject: Subject, thread?: ThreadPictures) {
     ? axes(subject.pose).back.z > -1e-6
     : camera.position.z > floor;
   if (isFromAbove && !onGround && subject.hasSheet !== false) {
-    const sheet = groundOf(new Color(SHEET, SHEET, SHEET), camera, subject.pose, sheetShape());
+    const sheet = groundOf(
+      new Color(sheetWhite, sheetWhite, sheetWhite),
+      camera,
+      subject.pose,
+      sheetShape(),
+    );
     sheet.position.set(around.center.x, around.center.y, floor);
     const { right } = axes(subject.pose);
     sheet.rotation.z = Math.atan2(right.x, -right.y);
