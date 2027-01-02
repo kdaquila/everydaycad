@@ -39,9 +39,16 @@ interface Strip {
 
 const UP = new Vector3(0, 0, 1);
 
-/** The lamps, turned around the part by the angle in degrees. They stay upright when the camera tilts. */
-function stripsFor({ right }: Axes, angle: number): Strip[] {
-  const toCamera = new Vector3(right.y, -right.x, 0).normalize();
+/** The way to the camera along the ground. From straight above or below, that is down in the picture. */
+function wayToCamera({ up, back }: Axes) {
+  const way = new Vector3(back.x, back.y, 0);
+  if (way.length() < 1e-6) way.set(up.x, up.y, 0).multiplyScalar(-Math.sign(back.z));
+  return way.normalize();
+}
+
+/** The lamps, turned around the part by the angle in degrees. They stay upright when the camera tilts or rolls. */
+function stripsFor(axes: Axes, angle: number): Strip[] {
+  const toCamera = wayToCamera(axes);
   return box.lamps.map(({ aside, away, up, width, height, glow }) => {
     const out = toCamera.clone().applyAxisAngle(UP, ((aside + angle) * Math.PI) / 180);
     return {

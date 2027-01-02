@@ -16,7 +16,7 @@ from everydaycad import format, reach
 from everydaycad.format_types import BuiltInMaterial
 from everydaycad.light_box import LightBox
 from everydaycad.looks import Lamps, is_dark, to_screen
-from everydaycad.materials import BUILT_IN, KNOWN, Look
+from everydaycad.materials import BUILT_IN, KNOWN, NUMBERS, Look
 from everydaycad.picture import (
     BACKGROUND,
     EDGE,
@@ -182,6 +182,19 @@ def test_the_light_box_is_the_one_in_the_app():
     assert np.allclose(seen, there, atol=1e-3)
     light = np.array([0.02, 0.18, 0.5, 1])
     assert np.allclose(to_screen(light), (0.2756, 0.7135, 0.9069, 1), atol=1e-3)
+
+
+@pytest.mark.parametrize("turn", [90, 180])
+def test_the_lamps_stay_where_they_are_when_the_camera_turns(turn: int):
+    back, right = np.array((0.0, -1, 0)), np.array((1.0, 0, 0))
+    angle = np.radians(turn)
+    turned = right * np.cos(angle) + np.cross(back, right) * np.sin(angle)
+    numbers = NUMBERS["box"]["lamps"]
+    for lamp in numbers:
+        side = np.radians(lamp["aside"])
+        way = np.array([(np.sin(side), -np.cos(side), lamp["up"] / lamp["away"])])
+        for each in (right, turned):
+            assert LightBox(back, each).seen(way)[0] in [it["glow"] for it in numbers]
 
 
 def test_what_was_lit_before_does_not_change_a_color():

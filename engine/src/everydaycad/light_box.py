@@ -58,8 +58,13 @@ class LightBox:
     in the picture. Both are 1 long."""
 
     def __init__(self, back: Array, right: Array) -> None:
-        self._axes = np.array((right, np.cross(back, right), back))
-        to_camera = _unit(np.array((right[1], -right[0], 0)))
+        up = np.cross(back, right)
+        self._axes = np.array((right, up, back))
+        # Along the ground. The lamps stay upright when the camera tilts or turns.
+        to_camera = back * (1, 1, 0)
+        if np.linalg.norm(to_camera) < 1e-6:  # From straight above or below.
+            to_camera = up * (1, 1, 0) * -np.sign(back[2])
+        to_camera = _unit(to_camera)
         self._lamps = [
             _Lamp(to_camera, **numbers) for numbers in NUMBERS["box"]["lamps"]
         ]

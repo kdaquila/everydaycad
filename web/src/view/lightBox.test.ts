@@ -74,3 +74,21 @@ test("pictures from Python have the same light", () => {
   );
   [0.2756, 0.7135, 0.9069, 1].forEach((each, at) => expect(shown[at]).toBeCloseTo(each, 3));
 });
+
+test("the lamps stay where they are when the camera rolls", () => {
+  const pose = { target: new Vector3(), distance: 9, yaw: 0.5, pitch: 0 };
+  const lamps = (roll?: number) =>
+    lightBox(axes({ ...pose, roll })).strips.map(({ middle }) => middle);
+  for (const roll of [Math.PI / 2, 3])
+    lamps(roll).forEach((middle, at) => expect(middle.distanceTo(lamps()[at]!)).toBeCloseTo(0));
+});
+
+test("the lamps don't jump when the view gets to straight above or below", () => {
+  for (const side of [1, -1]) {
+    const lamps = (pitch: number) =>
+      lightBox(axes({ target: new Vector3(), distance: 9, yaw: 0.5, pitch: side * pitch })).strips;
+    lamps(Math.PI / 2).forEach(({ middle }, at) =>
+      expect(middle.distanceTo(lamps(1.57)[at]!.middle)).toBeLessThan(0.01),
+    );
+  }
+});
