@@ -181,7 +181,7 @@ def test_the_light_box_is_the_one_in_the_app():
     there = (0.9119, 0, 0.5871, 0.5885, 0.9615, 0.8795)
     assert np.allclose(seen, there, atol=1e-3)
     light = np.array([0.02, 0.18, 0.5, 1])
-    assert np.allclose(to_screen(light), (0.2756, 0.7135, 0.9069, 1), atol=1e-3)
+    assert np.allclose(to_screen(light), (0.2413, 0.6339, 0.8073, 0.8928), atol=1e-3)
 
 
 @pytest.mark.parametrize("turn", [90, 180])

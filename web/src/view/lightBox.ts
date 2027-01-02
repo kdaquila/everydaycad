@@ -211,13 +211,12 @@ export function lightBox(axes: Axes, angle = 0): LightBox {
  * measured there, and the numbers are a fit that is off by less than 1 of 255. `middle` and `half` are
  * doublings of the light, which the powers get as -1 to 1, and the first power is that of 0.
  *
- * The curve alone shows a white sheet as light gray. So all is made `brighter` in the end, by the same
- * factor for every color, so that none of them shifts.
+ * It shows a white sheet as light gray, so that what shines can still be brighter.
  */
 export const FILMIC = curveNumbers;
 
 /** The same in numbers. It gives back amounts of light. */
-export function filmic(light: Color, brighter = FILMIC.brighter) {
+export function filmic(light: Color) {
   const { exposure, middle, half, powers } = FILMIC;
   const curve = (part: number) => {
     const stops = Math.log2(Math.max((part * exposure) / 0.18, 1e-10));
@@ -225,16 +224,21 @@ export function filmic(light: Color, brighter = FILMIC.brighter) {
     const shown = powers.reduceRight((sum, power) => sum * at + power, 0);
     return Math.min(Math.max(shown, 0), 1);
   };
-  const shown = new Color(curve(light.r), curve(light.g), curve(light.b)).convertSRGBToLinear();
-  return new Color().fromArray(shown.toArray().map((part) => Math.min(part * brighter, 1)));
+  return new Color(curve(light.r), curve(light.g), curve(light.b)).convertSRGBToLinear();
 }
 
-/** How much light a surface has to send out to be just white. */
+/**
+ * The ground under a snapshot only darkens the color that was chosen. Where no part keeps light from it,
+ * it has to be pure white, so it is made this much brighter after the curve.
+ */
+export const GROUND_BRIGHTER = 1.3;
+
+/** How much light the ground has to send out to be just white. */
 export function lightForWhite() {
   let [low, high] = [0, 16];
   for (let round = 0; round < 40; round++) {
     const middle = (low + high) / 2;
-    if (filmic(new Color(middle, middle, middle)).r < 1) low = middle;
+    if (filmic(new Color(middle, middle, middle)).r * GROUND_BRIGHTER < 1) low = middle;
     else high = middle;
   }
   return high;

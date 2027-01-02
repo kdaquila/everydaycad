@@ -49,19 +49,25 @@ interface RenderState {
   denoise: boolean;
   /** The color behind the parts, if it isn't the gray of the 3D view. */
   background: string | undefined;
+  /** How many times the light of the parts is doubled. Below 0, it is halved. */
+  exposure: number;
 }
+
+/** How far the exposure goes, both ways. */
+export const MOST_EXPOSURE = 2;
 
 /** What was chosen last. It belongs to the person and the computer, and is never in a file. */
 export const SNAPSHOT = "everydaycad.snapshot";
 
 function keptSettings() {
   const kept = read(SNAPSHOT);
-  const { samples, denoise, background } = isObject(kept) ? kept : {};
+  const { samples, denoise, background, exposure } = isObject(kept) ? kept : {};
   return {
     samples: SAMPLES.find((each) => each === samples) ?? 64,
     denoise: denoise !== false,
     background:
       typeof background === "string" && /^#[\da-f]{6}$/.test(background) ? background : undefined,
+    exposure: typeof exposure === "number" && Math.abs(exposure) <= MOST_EXPOSURE ? exposure : 0,
   };
 }
 
@@ -73,10 +79,13 @@ export const useRender = create<RenderState>(() => ({
   size: undefined,
   ...keptSettings(),
 }));
-useRender.subscribe(({ samples, denoise, background }, before) => {
+useRender.subscribe(({ samples, denoise, background, exposure }, before) => {
   const isNew =
-    samples !== before.samples || denoise !== before.denoise || background !== before.background;
-  if (isNew) write(SNAPSHOT, { samples, denoise, background });
+    samples !== before.samples ||
+    denoise !== before.denoise ||
+    background !== before.background ||
+    exposure !== before.exposure;
+  if (isNew) write(SNAPSHOT, { samples, denoise, background, exposure });
 });
 
 /** From Start on, until it is closed. */

@@ -24,7 +24,7 @@ import {
   type WebGPURenderer,
 } from "three/webgpu";
 
-import { FILMIC } from "@/view/lightBox";
+import { FILMIC, GROUND_BRIGHTER } from "@/view/lightBox";
 import { linear } from "@/view/realMaterial";
 
 import type { Subject } from "./scene";
@@ -50,8 +50,7 @@ function filmic(light: Node<"vec3">): Node<"vec3"> {
   );
   // The types lose what this gives back.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  const lit = sRGBTransferEOTF(shown.clamp(0, 1)) as Node<"vec3">;
-  return lit.mul(FILMIC.brighter).clamp(0, 1);
+  return sRGBTransferEOTF(shown.clamp(0, 1)) as Node<"vec3">;
 }
 
 /** From an amount of light to what is written for a screen. The types lose what comes back. */
@@ -149,6 +148,14 @@ export function makeCoverage(renderer: WebGPURenderer) {
   };
 }
 
+/** What can change about a picture without rendering it again. */
+export interface Finish {
+  /** The color behind the parts, as written for a screen. */
+  background: string;
+  /** How many times the light of the parts is doubled. Below 0, it is halved. */
+  exposure: number;
+}
+
 /** What a picture is put together from. */
 export interface Layers {
   /** The samples: the light of the parts, and how much of a pixel they cover. */
@@ -180,13 +187,18 @@ export function makeComposer(renderer: WebGPURenderer, { width, height, parts: s
   );
 
   const behind = uniform(new Color());
+  const brighter = uniform(1);
   const hasGround = uniform(0);
   const part = textureLoad(parts.texture, here);
   // It can have fewer pixels. Where the ground ends, nothing is darker.
   const below = texture(ground.texture, screenUV);
-  const shadow = mix(vec3(1), filmic(below.rgb), below.a.mul(hasGround));
+  const shadow = mix(
+    vec3(1),
+    filmic(below.rgb).mul(GROUND_BRIGHTER).clamp(0, 1),
+    below.a.mul(hasGround),
+  );
   const over = part.a.lessThanEqual(NOTHING).select(float(0), part.a);
-  const [far, near] = [shadow.mul(behind), filmic(part.rgb)];
+  const [far, near] = [shadow.mul(behind), filmic(part.rgb.mul(brighter))];
   // A clear part covers as much as in the 3D view, which mixes colors as written for a screen.
   const isMixedOnScreen = uniform(hasClear ? 1 : 0);
   const mixed = mix(
@@ -213,9 +225,10 @@ export function makeComposer(renderer: WebGPURenderer, { width, height, parts: s
       hasGround.value = 1;
       put(layers, ground);
     },
-    /** Puts it on the canvas, over a color as written for a screen. */
-    paint(background: string) {
+    /** Puts it on the canvas. */
+    paint({ background, exposure }: Finish) {
       behind.value.copy(linear(background));
+      brighter.value = 2 ** exposure;
       painter.draw(null);
     },
     dispose() {

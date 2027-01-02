@@ -1,7 +1,7 @@
 import { Color, Vector3 } from "three";
 import { expect, test } from "vite-plus/test";
 
-import { FILMIC, filmic, lightBox, lightForWhite, shadowFrom } from "./lightBox";
+import { filmic, GROUND_BRIGHTER, lightBox, lightForWhite, shadowFrom } from "./lightBox";
 import { axes } from "./orbit";
 
 const poseOf = (yaw: number, pitch: number) =>
@@ -39,19 +39,16 @@ test.each([
   [3.27, 0.8771],
 ])("Filmic shows %f doublings as Blender does", (stops, shown) => {
   const light = (0.18 * 2 ** stops) / 2; // The light box is made twice as bright.
-  const { r } = filmic(new Color(light, light, light), 1).convertLinearToSRGB();
+  const { r } = filmic(new Color(light, light, light)).convertLinearToSRGB();
   expect(Math.abs(r - shown)).toBeLessThan(0.004);
 });
 
-test("a white sheet comes out just white, and no color shifts", () => {
+test("the ground without a shadow is just white, and a white sheet isn't", () => {
   const light = lightForWhite();
-  expect(filmic(new Color(light, light, light)).r).toBeCloseTo(1);
-  expect(filmic(new Color(light, light, light).multiplyScalar(0.9)).r).toBeLessThan(1);
-
-  const brass = new Color(0.4, 0.25, 0.04);
-  const [plain, brighter] = [filmic(brass, 1), filmic(brass)];
-  for (const part of ["r", "g", "b"] as const)
-    expect(brighter[part] / plain[part]).toBeCloseTo(FILMIC.brighter);
+  const shown = (part: number) => filmic(new Color(light, light, light).multiplyScalar(part)).r;
+  expect(shown(1) * GROUND_BRIGHTER).toBeCloseTo(1);
+  expect(shown(0.9) * GROUND_BRIGHTER).toBeLessThan(1);
+  expect(shown(1)).toBeLessThan(0.8);
 });
 
 /** The same numbers are in `test_looks.py`. */
@@ -72,7 +69,7 @@ test("pictures from Python have the same light", () => {
   const shown = [0.02, 0.18, 0.5, 1].map(
     (light) => filmic(new Color(light, light, light)).convertLinearToSRGB().r,
   );
-  [0.2756, 0.7135, 0.9069, 1].forEach((each, at) => expect(shown[at]).toBeCloseTo(each, 3));
+  [0.2413, 0.6339, 0.8073, 0.8928].forEach((each, at) => expect(shown[at]).toBeCloseTo(each, 3));
 });
 
 test("the lamps stay where they are when the camera rolls", () => {

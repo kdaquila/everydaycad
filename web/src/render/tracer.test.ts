@@ -1,6 +1,7 @@
 import { EventDispatcher, Vector3 } from "three";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
+import type { Finish } from "./compose";
 import type { Subject } from "./scene";
 import type { Listener, Tracing, Wanted } from "./tracer";
 
@@ -54,7 +55,7 @@ vi.mock("three-mesh-bvh/worker", () => ({ GenerateMeshBVHWorker: undefined }));
 vi.mock("oidn-webgpu", () => ({ loadDenoiser: undefined }));
 /** What the picture was last put together from, and over what. */
 let drawn = "";
-const painted = vi.fn<(background: string) => void>();
+const painted = vi.fn<(finish: Finish) => void>();
 vi.mock("./compose", () => ({
   NOTHING: 0,
   pictureOf: () => ({ dispose: () => {} }),
@@ -151,7 +152,11 @@ const subject: Subject = {
 const start = async (wanted: Wanted) => {
   // Only now, as what stands in for the libraries has to be there first.
   const { startTracing } = await import("./tracer");
-  tracing = await startTracing(subject, { ...wanted, background: "#3b4045" }, listener);
+  tracing = await startTracing(
+    subject,
+    { ...wanted, finish: { background: "#3b4045", exposure: 0 } },
+    listener,
+  );
   return tracing;
 };
 const reach = (samples: number) => {
@@ -307,23 +312,23 @@ test("Denoise that is switched off while it works leaves the grain", async () =>
   expect(news()).toEqual(["done"]);
 });
 
-test("another background draws the picture that shows again, and nothing else", async () => {
+test("another finish draws the picture that shows again, and nothing else", async () => {
   const to = await start({ samples: 16, denoise: true });
   // Nothing shows yet.
-  to.paint("#111111");
+  to.paint({ background: "#111111", exposure: 1 });
   expect(news()).toEqual([]);
   reach(5);
-  expect(painted).toHaveBeenLastCalledWith("#111111");
+  expect(painted).toHaveBeenLastCalledWith({ background: "#111111", exposure: 1 });
   reach(16);
   clean();
   news();
-  to.paint("#ffffff");
-  expect(painted).toHaveBeenLastCalledWith("#ffffff");
+  to.paint({ background: "#ffffff", exposure: -1 });
+  expect(painted).toHaveBeenLastCalledWith({ background: "#ffffff", exposure: -1 });
   expect(news()).toEqual(["clean 16"]);
 
   // While it goes on, the clean picture still shows.
   await aim(to, { samples: 64, denoise: true });
-  to.paint("#ff0000");
+  to.paint({ background: "#ff0000", exposure: 0 });
   expect(news()).toEqual(["clean 16"]);
 });
 

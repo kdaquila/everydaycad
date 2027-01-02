@@ -86,9 +86,7 @@ export function realMaterial(look?: Look, options: MeshPhysicalMaterialParameter
       .replace("#include <tonemapping_fragment>", "")
       .replace(
         "#include <colorspace_fragment>",
-        `gl_FragColor.rgb = sRGBTransferEOTF(vec4(filmicToneMapping(gl_FragColor.rgb), 1.0)).rgb;
-        gl_FragColor.rgb = min(gl_FragColor.rgb * ${number(FILMIC.brighter)}, 1.0);
-        gl_FragColor = sRGBTransferOETF(gl_FragColor);`,
+        "gl_FragColor.rgb = filmicToneMapping(gl_FragColor.rgb);",
       );
   };
   material.customProgramCacheKey = () => "real material";

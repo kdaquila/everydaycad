@@ -20,6 +20,7 @@ import { useCameras } from "@/cameras/state";
 import type { Camera } from "@/format";
 import { useView } from "@/view/view";
 
+import type { Finish } from "./compose";
 import type { Subject } from "./scene";
 import { openRender } from "./mode";
 import { SNAPSHOT, useRender } from "./state";
@@ -34,11 +35,7 @@ const tracing = {
 };
 const startTracing =
   vi.fn<
-    (
-      subject: Subject,
-      first: Wanted & { background: string },
-      listener: Listener,
-    ) => Promise<Tracing>
+    (subject: Subject, first: Wanted & { finish: Finish }, listener: Listener) => Promise<Tracing>
   >();
 vi.mock("./tracer", () => ({
   startTracing: (...given: Parameters<typeof startTracing>) => startTracing(...given),
@@ -268,7 +265,7 @@ test("a color chosen before Start is behind the parts, and stays for the next on
   pick("#2050c0");
   await press("Start");
   await vi.waitFor(() => expect(startTracing).toHaveBeenCalled());
-  expect(startTracing.mock.calls[0]![1].background).toBe("#2050c0");
+  expect(startTracing.mock.calls[0]![1].finish.background).toBe("#2050c0");
   expect(await loaded()).toMatchObject({ background: "#2050c0" });
   localStorage.setItem(SNAPSHOT, '{"background":"red"}');
   expect((await loaded()).background).toBeUndefined();
@@ -277,21 +274,52 @@ test("a color chosen before Start is behind the parts, and stays for the next on
 test("another color after the picture is done renders nothing again", async () => {
   document.documentElement.style.setProperty("--color-view", GRAY);
   const tell = await start();
-  expect(startTracing.mock.calls[0]![1].background).toBe(GRAY);
+  expect(startTracing.mock.calls[0]![1].finish).toEqual({ background: GRAY, exposure: 0 });
   expect(color().value).toBe(GRAY);
   act(() => {
     tell.onPicture(canvas, 64, false);
     tell.onDone();
   });
   pick("#ffffff");
-  expect(tracing.paint).toHaveBeenLastCalledWith("#ffffff");
+  expect(tracing.paint).toHaveBeenLastCalledWith({ background: "#ffffff", exposure: 0 });
   await press("Gray background");
-  expect(tracing.paint).toHaveBeenLastCalledWith(GRAY);
+  expect(tracing.paint).toHaveBeenLastCalledWith({ background: GRAY, exposure: 0 });
   expect(bar().queryByRole("button", { name: "Gray background" })).toBeNull();
   expect(startTracing).toHaveBeenCalledOnce();
   expect(tracing.aim).not.toHaveBeenCalled();
   expect(status()).toBe("Done, 64 samples");
   document.documentElement.style.removeProperty("--color-view");
+});
+
+const light = () => bar().getByRole<HTMLInputElement>("slider", { name: "Exposure" });
+const expose = (value: number) => fireEvent.change(light(), { target: { value } });
+
+test("another exposure after the picture is done renders nothing again, and 0 is one click away", async () => {
+  const tell = await start();
+  act(() => {
+    tell.onPicture(canvas, 64, false);
+    tell.onDone();
+  });
+  expect(bar().queryByRole("button", { name: "Normal exposure" })).toBeNull();
+  expose(-1.5);
+  expect(tracing.paint).toHaveBeenLastCalledWith(expect.objectContaining({ exposure: -1.5 }));
+  expect(light().getAttribute("aria-valuetext")).toBe("-1.5 stops");
+  await press("Normal exposure");
+  expect(tracing.paint).toHaveBeenLastCalledWith(expect.objectContaining({ exposure: 0 }));
+  expect(startTracing).toHaveBeenCalledOnce();
+  expect(tracing.aim).not.toHaveBeenCalled();
+});
+
+test("an exposure chosen before Start counts, and stays for the next one", async () => {
+  await open();
+  await take();
+  expose(0.75);
+  await press("Start");
+  await vi.waitFor(() => expect(startTracing).toHaveBeenCalled());
+  expect(startTracing.mock.calls[0]![1].finish.exposure).toBe(0.75);
+  expect(await loaded()).toMatchObject({ exposure: 0.75 });
+  localStorage.setItem(SNAPSHOT, '{"exposure":40}');
+  expect(await loaded()).toMatchObject({ exposure: 0 });
 });
 
 test("the 3D view shows until the first picture is there", async () => {

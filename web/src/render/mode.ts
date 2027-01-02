@@ -150,6 +150,17 @@ function subjectOf(parts: VisiblePart[], size: Size) {
 /** The gray of the 3D view, unless another color was chosen. */
 export const backgroundOf = (chosen: string | undefined) => chosen ?? themeColor("view");
 
+const finishOf = ({
+  background,
+  exposure,
+}: {
+  background: string | undefined;
+  exposure: number;
+}) => ({
+  background: backgroundOf(background),
+  exposure,
+});
+
 /** Starts on the picture, once the view knows its size in pixels. Gives back how to end it. */
 export function trace(size: Size) {
   const started = get().render;
@@ -174,10 +185,10 @@ export function trace(size: Size) {
     const { startTracing } = await import("./tracer");
     const subject = subjectOf(parts, size);
     if (isOver || !subject) return;
-    const { samples, denoise, background } = get();
+    const { samples, denoise, background, exposure } = get();
     mine = await startTracing(
       subject,
-      { samples, denoise, background: backgroundOf(background) },
+      { samples, denoise, finish: finishOf(get()) },
       {
         onProgress: (stage, soFar) => {
           const isStopping = get().render?.stage.startsWith("stop");
@@ -214,7 +225,7 @@ export function trace(size: Size) {
       // Something else may have been chosen while it was getting ready.
       const now = get();
       if (now.samples !== samples || now.denoise !== denoise) mine.aim(now);
-      if (now.background !== background) mine.paint(backgroundOf(now.background));
+      if (now.background !== background || now.exposure !== exposure) mine.paint(finishOf(now));
     }
   }
   start().catch(fail);
@@ -261,10 +272,10 @@ export function choose(chosen: { samples: number } | { denoise: boolean }) {
   else if ("denoise" in chosen) tracing?.aim({ samples: stoppedAt, denoise: chosen.denoise });
 }
 
-/** The color behind the parts. It shows at once, as nothing is rendered again for it. */
-export function chooseBackground(background: string | undefined) {
-  set({ background });
-  tracing?.paint(backgroundOf(background));
+/** The color behind the parts, or how bright they are. It shows at once, as nothing is rendered again. */
+export function finish(chosen: { background: string | undefined } | { exposure: number }) {
+  set(chosen);
+  tracing?.paint(finishOf(get()));
 }
 
 /** Asks for a name and a folder for what shows now. It can go on getting better meanwhile. */

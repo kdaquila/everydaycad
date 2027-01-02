@@ -4,7 +4,7 @@ import { type Camera, type Scene, WebGPURenderer } from "three/webgpu";
 import { type SampleCounts, WebGPUPathTracer } from "three-gpu-pathtracer/webgpu";
 import { GenerateMeshBVHWorker } from "three-mesh-bvh/worker";
 
-import { makeComposer, NOTHING, pictureOf } from "./compose";
+import { type Finish, makeComposer, NOTHING, pictureOf } from "./compose";
 import { Denoiser } from "./guides";
 import { keepGoing } from "./pace";
 import { makeScenes, type Subject, threadFor } from "./scene";
@@ -34,9 +34,6 @@ export interface Wanted {
   denoise: boolean;
 }
 
-/** As written for a screen. */
-type Background = string;
-
 /** What a render tells while it is being made. */
 export interface Listener {
   onProgress: (stage: "preparing" | "rendering" | "denoising", samples: number) => void;
@@ -52,8 +49,8 @@ export interface Listener {
 export interface Tracing {
   /** Goes on with these. What is there already counts. */
   aim: (wanted: Wanted) => void;
-  /** Puts what shows over another color, at once. */
-  paint: (background: Background) => void;
+  /** Gives what shows another finish, at once. */
+  paint: (finish: Finish) => void;
   end: () => void;
 }
 
@@ -170,7 +167,7 @@ function traceGround(
 
 export async function startTracing(
   subject: Subject,
-  { background: firstColor, ...first }: Wanted & { background: Background },
+  { finish: firstCoat, ...first }: Wanted & { finish: Finish },
   { onProgress, onPicture, onDone, onProblem }: Listener,
 ): Promise<Tracing> {
   const [renderer, thread] = await Promise.all([makeRenderer(subject), threadFor(subject)]);
@@ -180,7 +177,7 @@ export async function startTracing(
   const composer = makeComposer(renderer, subject);
   const taken = pictureOf();
   const { scene, ground, camera } = makeScenes(subject, thread);
-  let background = firstColor;
+  let coat = firstCoat;
   let shadow: ReturnType<typeof traceGround> | undefined;
   let wanted = first;
   let isRunning = false;
@@ -259,7 +256,7 @@ export async function startTracing(
     draw();
   }
   function draw() {
-    composer.paint(background);
+    composer.paint(coat);
     onPicture(renderer.domElement, last.samples, last.hasGaps);
   }
   function finish() {
@@ -375,8 +372,8 @@ export async function startTracing(
   }
   return {
     aim: (now) => void aim(now).catch(fail),
-    paint(color) {
-      background = color;
+    paint(now) {
+      coat = now;
       if (last.at && !isOver) draw();
     },
     end,

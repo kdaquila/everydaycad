@@ -15,9 +15,9 @@ import {
   backgroundOf,
   canStop,
   choose,
-  chooseBackground,
   closeSnapshot,
   findOut,
+  finish,
   goOn,
   isBusy,
   isSameAs,
@@ -28,7 +28,7 @@ import {
   trace,
   whyNotRender,
 } from "./mode";
-import { type Render, SAMPLES, useRender } from "./state";
+import { MOST_EXPOSURE, type Render, SAMPLES, useRender } from "./state";
 import { showWholePicture, slidePicture, useZoom, zoomPicture } from "./zoom";
 
 const count = (samples: number) => `${samples} ${samples === 1 ? "sample" : "samples"}`;
@@ -113,7 +113,7 @@ function Background() {
           type="color"
           className="h-6 w-9 cursor-pointer rounded-control border border-border bg-input p-0.5"
           value={backgroundOf(background)}
-          onChange={({ target }) => chooseBackground(target.value)}
+          onChange={({ target }) => finish({ background: target.value })}
         />
       </label>
       {background !== undefined && (
@@ -122,9 +122,53 @@ function Background() {
           icon="undo"
           name="Gray background"
           help="The gray of the 3D view, as at first."
-          onClick={() => chooseBackground(undefined)}
+          onClick={() => finish({ background: undefined })}
         />
       )}
+    </div>
+  );
+}
+
+const signed = new Intl.NumberFormat("en", { signDisplay: "exceptZero" });
+
+/** How bright the parts are, which can change at any time too. */
+function Exposure() {
+  const exposure = useRender((state) => state.exposure);
+  const shown = signed.format(exposure);
+  return (
+    <div className="flex items-center gap-1">
+      <Tip
+        name="Exposure"
+        help="Makes the parts darker or brighter, and leaves the background as it is. Each whole step halves or doubles the light."
+        side="bottom"
+      >
+        <label className="flex items-center gap-2">
+          Exposure
+          <input
+            type="range"
+            aria-valuetext={`${shown} stops`}
+            className="w-24 accent-accent"
+            min={-MOST_EXPOSURE}
+            max={MOST_EXPOSURE}
+            step={0.25}
+            value={exposure}
+            onChange={({ target }) => finish({ exposure: Number(target.value) })}
+          />
+          <span aria-hidden className="w-9 text-right tabular-nums">
+            {shown}
+          </span>
+        </label>
+      </Tip>
+      {/* It keeps its place, or the slider would move away under the mouse. */}
+      <div style={{ visibility: exposure ? undefined : "hidden" }}>
+        <ToolButton
+          compact
+          icon="undo"
+          name="Normal exposure"
+          help="Back to 0, as at first."
+          onClick={() => finish({ exposure: 0 })}
+        />
+      </div>
     </div>
   );
 }
@@ -158,6 +202,7 @@ function Settings() {
     <div role="toolbar" aria-label="Snapshot" data-starts className={BAR}>
       <Quality />
       <Background />
+      <Exposure />
       <div className="flex items-center gap-1">
         {whyNot ? (
           <Tip name="Start" whyNot={whyNot} side="bottom">
@@ -200,6 +245,7 @@ function Controls({ render }: { render: Render }) {
       <output className="min-w-36 tabular-nums">{saying(render, wanted)}</output>
       <Quality />
       <Background />
+      <Exposure />
       <div className="flex items-center">
         {isAgain ? (
           <Tip

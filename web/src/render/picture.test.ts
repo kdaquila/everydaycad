@@ -16,7 +16,7 @@ import { expect, test } from "vite-plus/test";
 import { boxForTest } from "@/section/solidsForTest";
 import { lookOf } from "@/state/materials";
 import { rodForTest } from "@/thread/rodForTest";
-import { filmic } from "@/view/lightBox";
+import { filmic, GROUND_BRIGHTER } from "@/view/lightBox";
 import { axes } from "@/view/orbit";
 import { linear } from "@/view/realMaterial";
 
@@ -60,8 +60,8 @@ test("the ground is just white without a shadow, and a little shadow shows", () 
   const lit = surface(ground)
     .color.clone()
     .multiplyScalar(room.onGround / Math.PI);
-  expect(filmic(lit).r).toBe(1);
-  expect(filmic(lit.multiplyScalar(0.9)).r).toBeLessThan(1);
+  expect(filmic(lit).r * GROUND_BRIGHTER).toBeGreaterThanOrEqual(1);
+  expect(filmic(lit.multiplyScalar(0.9)).r * GROUND_BRIGHTER).toBeLessThan(1);
 });
 
 test("no part mirrors the ground, and its own light box has no other light", () => {

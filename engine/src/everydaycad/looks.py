@@ -203,7 +203,4 @@ def to_screen(color: Array) -> Array:
     film = NUMBERS["filmic"]
     stops = np.log2(np.maximum(color * film["exposure"] / 0.18, 1e-10))
     at = np.clip((stops - film["middle"]) / film["half"], -1, 1)
-    shown = np.clip(np.polynomial.polynomial.polyval(at, film["powers"]), 0, 1)
-    light = np.where(shown <= 0.04045, shown / 12.92, ((shown + 0.055) / 1.055) ** 2.4)
-    c = np.minimum(light * film["brighter"], 1)
-    return np.where(c <= 0.0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - 0.055)
+    return np.clip(np.polynomial.polynomial.polyval(at, film["powers"]), 0, 1)

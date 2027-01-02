@@ -1180,7 +1180,7 @@ Measured once more on 2027-01-01 for [issue 474](https://github.com/kdaquila/eve
 Changed on 2027-01-02 for [issue 479](https://github.com/kdaquila/everydaycad/issues/479), so that the color behind the parts can be chosen after the render.
 
 - **It is two renders, put together at the end** in `compose.ts`. One has the light on the ground, and one the parts, with how much of each pixel they cover. Before, the ground was in the same render as the parts, and had the color of the view.
-- **The ground is a little brighter than it needs to be for pure white,** by 5%. So it is white wherever no part keeps light from it, and there is no horizon. What is left of the light in a shadow makes the chosen color darker.
+- **The ground is a little brighter than it needs to be for pure white,** by 5%. So it is white wherever no part keeps light from it, and there is no horizon. What is left of the light in a shadow makes the chosen color darker. The curve alone stops at light gray there, so the ground is made brighter after it (`GROUND_BRIGHTER`).
 - **In that render, the camera looks through the parts, and light doesn't.** That takes an `opacityNode` that is 0 for a ray that comes straight from the camera. The camera has to get through every surface, so `maxTransparentBounces` is high.
 - **No part mirrors the ground.** Metal shows little but what is around it, and over a ground its upright sides came out nearly black. What a part gives up for that is a mirror image of its own shadow.
 - **The shadow is soft, so a quarter of the pixels and 32 samples are enough.** At 960 × 540 pixels that took 5.8 s, with the same Intel graphics as above. With all pixels and 64 samples it took 42 s, and 99% of the picture was the same to 1 of 255.
@@ -1215,10 +1215,10 @@ They look smooth with the triangles of the 3D view, also close up, as each corne
 With `opacity`, some of the rays go straight through. So clear parts are only see-through, and nothing bends. They cast a light shadow.
 
 - **The same `opacity` looks far less clear in a render.** The 3D view mixes colors as they are on the screen, and a render mixes light, where a quarter of a bright surface is a lot. In the white light box, clear acrylic came out milky and nearly solid over a dark color. So with a clear part, `compose.ts` mixes the parts and the background as the 3D view does.
-  - **It is still more solid than in the 3D view on upright sides.** Measured on 2027-01-02 on blocks over the default gray: red, green and blue differ by up to 45 of 255 there, for frosted acrylic. On top they are the same to 2.
+  - **It is still more solid than in the 3D view on upright sides.** Measured on 2027-01-02 on blocks over the default gray, when the light was a little brighter: red, green and blue differ by up to 45 of 255 there, for frosted acrylic. On top they are the same to 2.
   - What is behind a clear part, such as its own back or another part, is still mixed as light. So that shows through less than in the 3D view.
   - **Glass that bends light was tried, and doesn't work here.** Every ray ends somewhere in the white box, so all of the part counts as solid, and the chosen color doesn't show through it at all.
-  - **Over white, clear and frosted acrylic nearly disappear.** They mirror a white box and stand in front of white. Another background color helps, or tinted acrylic.
+  - **Over white, clear and frosted acrylic nearly disappear.** They mirror a white box and stand in front of white. Another background color helps, or less exposure, or tinted acrylic.
   - **Clear parts have hardly any reflections to see,** as in the 3D view: a reflection counts only as much as the part covers.
 - **Some grain stayed on clear parts, whatever the samples.** The two pictures that guide the denoiser had grain there too, as every ray goes through or stops by chance. `guides.ts` now draws those two without grain if anything is clear.
 
