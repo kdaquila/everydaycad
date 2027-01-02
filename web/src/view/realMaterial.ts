@@ -170,7 +170,3 @@ export function makeLightBox(renderer: WebGLRenderer) {
 }
 
 const UP = new Vector3(0, 0, 1);
-
-/** Where the shadow on the ground comes from. Only the box lights the parts. */
-export const shadowFrom = (angle: number) =>
-  new Vector3(-60, -40, 240).normalize().applyAxisAngle(UP, (angle * Math.PI) / 180);

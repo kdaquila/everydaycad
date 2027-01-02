@@ -1,7 +1,7 @@
 import { Color, Vector3 } from "three";
 import { expect, test } from "vite-plus/test";
 
-import { FILMIC, filmic, lightBox, lightForWhite } from "./lightBox";
+import { FILMIC, filmic, lightBox, lightForWhite, shadowFrom } from "./lightBox";
 import { axes } from "./orbit";
 
 const poseOf = (yaw: number, pitch: number) =>
@@ -90,5 +90,15 @@ test("the lamps don't jump when the view gets to straight above or below", () =>
     lamps(Math.PI / 2).forEach(({ middle }, at) =>
       expect(middle.distanceTo(lamps(1.57)[at]!.middle)).toBeLessThan(0.01),
     );
+  }
+});
+
+test("the shadow of the 3D view falls to the left from every side, away from the strongest lamp", () => {
+  for (const yaw of [0, 1, 3, 5]) {
+    const around = axes({ target: new Vector3(), distance: 9, yaw, pitch: 0.5 });
+    const from = shadowFrom(around, 0);
+    expect(from.dot(around.right)).toBeGreaterThan(0.2);
+    expect(shadowFrom(around, 180).dot(around.right)).toBeLessThan(-0.2);
+    expect(from.z).toBeGreaterThan(0.9);
   }
 });

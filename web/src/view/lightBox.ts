@@ -62,6 +62,19 @@ function stripsFor(axes: Axes, angle: number): Strip[] {
   });
 }
 
+const strength = ({ glow, width, height }: Strip) => glow * width * height;
+
+/**
+ * Where the shadow on the ground of the 3D view comes from: the side of the strongest lamp, as in a
+ * snapshot, but from higher up, so that it stays close to the part.
+ */
+export function shadowFrom(axes: Axes, angle: number) {
+  const strongest = stripsFor(axes, angle).reduce((one, two) =>
+    strength(two) > strength(one) ? two : one,
+  );
+  return strongest.middle.clone().setZ(0).setLength(0.3).setZ(1).normalize();
+}
+
 /** One wall, by the way it is from the middle. In the box, x is right, y is up and z is towards the camera. */
 interface Wall {
   axis: 0 | 1 | 2;

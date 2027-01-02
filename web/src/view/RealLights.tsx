@@ -4,8 +4,9 @@ import { Box3, type DirectionalLight, Object3D, Sphere, Vector3 } from "three";
 
 import type { ShownPart } from "@/model/open";
 
+import { shadowFrom } from "./lightBox";
 import { axes } from "./orbit";
-import { makeLightBox, shadowFrom } from "./realMaterial";
+import { makeLightBox } from "./realMaterial";
 import { useView } from "./view";
 
 const SHADOW_PIXELS = 2048;
@@ -25,6 +26,7 @@ export function measure(parts: ShownPart[]) {
 /** The light of the Realistic mode: a light box to reflect, and a shadow on the ground. */
 export function RealLights({ parts }: { parts: ShownPart[] }) {
   const angle = useView((view) => view.lightAngle);
+  const pose = useView((view) => view.pose);
   const get = useThree((state) => state.get);
   const invalidate = useThree((state) => state.invalidate);
   const lamp = useRef<DirectionalLight>(null);
@@ -36,11 +38,11 @@ export function RealLights({ parts }: { parts: ShownPart[] }) {
     const box = makeLightBox(gl);
     let last = "";
     function follow() {
-      const { pose, lightAngle } = useView.getState();
-      const now = [pose.yaw, pose.pitch, pose.roll ?? 0, lightAngle].join();
+      const { pose: seen, lightAngle } = useView.getState();
+      const now = [seen.yaw, seen.pitch, seen.roll ?? 0, lightAngle].join();
       if (now === last) return;
       last = now;
-      scene.environment = box.turnTo(axes(pose), lightAngle);
+      scene.environment = box.turnTo(axes(seen), lightAngle);
       invalidate();
     }
     follow();
@@ -54,7 +56,8 @@ export function RealLights({ parts }: { parts: ShownPart[] }) {
   }, [get, invalidate]);
 
   const around = useMemo(() => measure(parts), [parts]);
-  const toward = useMemo(() => shadowFrom(angle), [angle]);
+  // The lamps go with the camera, and so does the shadow.
+  const toward = useMemo(() => shadowFrom(axes(pose), angle), [pose, angle]);
   const reach = (around?.radius ?? 1) * 3;
 
   // Three.js doesn't see by itself that the edges of the shadow have moved.

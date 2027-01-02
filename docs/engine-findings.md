@@ -1215,6 +1215,7 @@ They look smooth with the triangles of the 3D view, also close up, as each corne
 With `opacity`, some of the rays go straight through. So clear parts are only see-through, and nothing bends. They cast a light shadow.
 
 - **The same `opacity` looks far less clear in a render.** The 3D view mixes colors as they are on the screen, and a render mixes light, where a quarter of a bright surface is a lot. In the white light box, clear acrylic came out milky and nearly solid over a dark color. So with a clear part, `compose.ts` mixes the parts and the background as the 3D view does.
+  - **It is still more solid than in the 3D view on upright sides.** Measured on 2027-01-02 on blocks over the default gray: red, green and blue differ by up to 45 of 255 there, for frosted acrylic. On top they are the same to 2.
   - What is behind a clear part, such as its own back or another part, is still mixed as light. So that shows through less than in the 3D view.
   - **Glass that bends light was tried, and doesn't work here.** Every ray ends somewhere in the white box, so all of the part counts as solid, and the chosen color doesn't show through it at all.
   - **Over white, clear and frosted acrylic nearly disappear.** They mirror a white box and stand in front of white. Another background color helps, or tinted acrylic.
