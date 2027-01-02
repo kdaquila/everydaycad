@@ -1077,6 +1077,46 @@ Measured on 2026-12-28 for [issue 142](https://github.com/kdaquila/everydaycad/i
 - **Holding it is what keeps it quick.** With 306 shapes, the solver takes 0.08 s to pull it the first time and next to nothing after that. The same shapes loose take 1.6 s when all of them move, and 810 loose shapes 30 s.
 - **What reads the files** is [ezdxf](https://ezdxf.mozman.at) (MIT) for DXF, which build123d already brings along, and Python's own XML parser for SVG.
 
+## The triangles of the 3D view
+
+The 3D view and snapshots show triangles, and round outlines had small teeth. Measured on 2027-01-02 for [issue 477](https://github.com/kdaquila/everydaycad/issues/477), on the same PC and its graphics chip (Intel UHD 730). `SMOOTHNESS` in [drawing.py](../engine/src/everydaycad/drawing.py) says how far one flat piece may turn. It was 0.25 radians, and is 0.14 now.
+
+How far the outline of a fillet around a rim is off at most, if the rim is 720 pixels wide. 170 random rims of discs and holes, in parts of many sizes:
+
+| One piece may turn | Worst | Rims that are off by more than half a pixel |
+|---|---|---|
+| 0.17 | 2.27 px | 58 of 170 |
+| 0.155 | 2.27 px | 38 of 170 |
+| 0.15 | 0.34 px | none |
+| **0.14** | 0.30 px | none |
+| 0.12 | 0.22 px | none, with a third more triangles than 0.14 |
+
+- **Between 0.155 and 0.15 the teeth go all at once.** Above that, a little finer only costs more: at 0.25 the worst was 2.23 px too, on 24 discs. So 0.14 keeps some distance.
+- **The anti-aliasing is on,** with 4 samples for each pixel. It wasn't the cause.
+- **A flat face with many holes took most of the time.** Open CASCADE's usual way (Watson) needed 0.3 s for one with 88 edges. Its other way (Delabella) makes as many triangles in a small part of that.
+- **Delabella can leave a curved face empty, and says nothing.** That was so for 69 of 12,045 faces, from 1,487 solids of the tests. So only flat faces are done with it, and everything else after that in the usual way, which also fills in what is missing.
+
+What the rest of the app takes, before and after. The view had 1066 × 670 pixels, and the times are typical ones of 5 to 40, in Chrome without a window. Dragging is from a new value until the page has the new shape:
+
+| | Flange with 3 fillets | Part with 80 studs and holes, 40 fillets | 200 simple parts | 200 parts of 24 steps, with fillets |
+|---|---|---|---|---|
+| Triangles | 9,568 → 15,684 | 16,700 → 29,340 | 85,600 → 148,000 | 496,800 → 872,000 |
+| Rebuild after a change, in the engine | 0.61 → 0.62 s | 2.99 → 2.95 s | 0.40 → 0.40 s | not timed alone |
+| Of that, cutting it into triangles | 16 → 26 ms | 129 → 76 ms | 3 → 4 ms | not timed alone |
+| Dragging a value | 417 → 415 ms | 715 → 660 ms | 450 → 454 ms | 5.9 → 5.9 s |
+| A picture while turning, Simple | 11 → 12 ms | 12 → 12 ms | 18 → 17 ms | 22 → 24 ms |
+| A picture while turning, Realistic | 13 → 13 ms | 13 → 13 ms | 20 → 20 ms | 32 → 35 ms |
+| Finding what is under the mouse | 0.3 → 0.3 ms | 0.8 → 1.3 ms | 4 → 6 ms | 19 → 31 ms |
+| Numbers that the page holds | 27 → 27 MB | 28 → 29 MB | 33 → 37 MB | 56 → 77 MB |
+| First picture of a snapshot | 2.2 → 1.5 s | 1.5 → 1.4 s | 1.9 → 1.5 s | 3.4 → 2.3 s |
+
+- **Nothing got noticeably slower,** so there are no fewer triangles while dragging, or for big parts.
+- **Opening a file** takes as long as before: 70 and 72 s for the last one. The CAD process had 0.98 and 0.94 GB then.
+- **The snapshots aren't faster.** The one after always came second, when the browser had its programs ready.
+- **Every side of a triangle is still shared by two,** in 45 parts: the examples and two of these. So there are no gaps between faces.
+
+**Not tested:** other graphics chips, Linux, screens with more than one pixel for each CSS pixel, and how much memory the graphics chip takes.
+
 ## Rendering in the 3D view
 
 Tried on 2026-12-30 for [issue 153](https://github.com/kdaquila/everydaycad/issues/153), in a page of its own, with the triangles that the 3D view gets. Chrome 159 on Windows 11, with only the graphics chip of the processor (Intel UHD 730), at 1200 × 800 pixels.
@@ -1160,7 +1200,7 @@ Yes, on every surface in the open that isn't clear. Compared on 2026-12-31, on 1
 
 ### Curves
 
-They look smooth with the triangles of the 3D view, also close up, as each corner has the direction of the real surface. Only the outline of something round is made of short straight lines, as it is in the 3D view.
+They look smooth with the triangles of the 3D view, also close up, as each corner has the direction of the real surface. Only the outline of something round is made of short straight lines, as it is in the 3D view. Since 2027-01-02 those are [too short to see](#the-triangles-of-the-3d-view) at a usual zoom.
 
 ### Clear parts
 
