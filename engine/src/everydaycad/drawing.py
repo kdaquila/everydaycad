@@ -8,10 +8,22 @@ from dataclasses import dataclass
 from hashlib import sha256
 
 import numpy as np
-from build123d import Axis, Compound, Edge, Face, GeomType, Plane, Solid, Vector, Vertex
+from build123d import (
+    Axis,
+    Compound,
+    Edge,
+    Face,
+    GeomType,
+    Plane,
+    Shape,
+    Solid,
+    Vector,
+    Vertex,
+)
 from nanocct.BRep import BRep_Tool
 from nanocct.BRepMesh import BRepMesh_IncrementalMesh
 from nanocct.BRepTools import BRepTools
+from nanocct.IMeshTools import IMeshTools_MeshAlgoType, IMeshTools_Parameters
 from nanocct.TopLoc import TopLoc_Location
 from numpy.typing import NDArray
 
@@ -42,7 +54,10 @@ type Floats = NDArray[np.float32]
 type Mesh = tuple[Floats, Floats, NDArray[np.uint32], Floats | None]
 
 FLATNESS = 1 / 2000  # how far a flat piece may be off a curve, for the part's size
-SMOOTHNESS = 0.25  # radians of a curve that one flat piece may cover
+# Radians of a curve that one flat piece may cover, along an edge and inside a face.
+# Above 0.15 along the edges, the outline of a fillet gets teeth. A finer inside doesn't
+# show, and a spring would take many times longer: see `docs/engine-findings.md`.
+SMOOTHNESS, SMOOTHNESS_INSIDE = 0.14, 0.5
 
 
 @dataclass(frozen=True)
@@ -136,14 +151,27 @@ def _run(found: Found[Edge], places: Mapping[Face, int]) -> mt.EdgeRun | None:
     return mt.EdgeRun(start=start, end=end, way=(x, y, z))
 
 
+def _cut_into_triangles(shape: Shape, flatness: float) -> None:
+    """The flat faces go first, in a way that is many times faster if they have many
+    holes. It can leave a curved face empty, so those are done in the usual way. That
+    keeps what is there, and does any flat face that is still missing."""
+    how = IMeshTools_Parameters()
+    how.Deflection = how.DeflectionInterior = flatness
+    how.Angle, how.AngleInterior = SMOOTHNESS, SMOOTHNESS_INSIDE
+    how.InParallel = True
+    if flat := [face for face in shape.faces() if face.geom_type == GeomType.PLANE]:
+        how.MeshAlgo = IMeshTools_MeshAlgoType.IMeshTools_MeshAlgoType_Delabella
+        BRepMesh_IncrementalMesh(Compound(flat).wrapped, how)
+    how.MeshAlgo = IMeshTools_MeshAlgoType.IMeshTools_MeshAlgoType_DEFAULT
+    BRepMesh_IncrementalMesh(shape.wrapped, how)
+
+
 def draw(id: str, solid: NamedSolid, marks: tuple[Mark, ...] = ()) -> Drawing:
     measured = measure(solid)
     shapes = measured.shapes
     places = {face.shape: place for place, face in enumerate(shapes.faces)}
     box = solid.shape.bounding_box()
-    BRepMesh_IncrementalMesh(
-        solid.shape.wrapped, box.diagonal * FLATNESS, False, SMOOTHNESS, True
-    )
+    _cut_into_triangles(solid.shape, box.diagonal * FLATNESS)
     meshes = {face.exact: _mesh(face.exact, marks) for face in measured.faces}
     # An edge takes its points from a face beside it, so that the two always line up.
     lines: dict[object, Floats] = {}
