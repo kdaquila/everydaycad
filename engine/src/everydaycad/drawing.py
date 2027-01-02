@@ -54,9 +54,10 @@ type Floats = NDArray[np.float32]
 type Mesh = tuple[Floats, Floats, NDArray[np.uint32], Floats | None]
 
 FLATNESS = 1 / 2000  # how far a flat piece may be off a curve, for the part's size
-# Radians of a curve that one flat piece may cover. Above 0.15, the outline of a fillet
-# gets teeth, as measured in `docs/engine-findings.md`.
-SMOOTHNESS = 0.14
+# Radians of a curve that one flat piece may cover, along an edge and inside a face.
+# Above 0.15 along the edges, the outline of a fillet gets teeth. A finer inside doesn't
+# show, and a spring would take many times longer: see `docs/engine-findings.md`.
+SMOOTHNESS, SMOOTHNESS_INSIDE = 0.14, 0.5
 
 
 @dataclass(frozen=True)
@@ -156,7 +157,7 @@ def _cut_into_triangles(shape: Shape, flatness: float) -> None:
     keeps what is there, and does any flat face that is still missing."""
     how = IMeshTools_Parameters()
     how.Deflection = how.DeflectionInterior = flatness
-    how.Angle = how.AngleInterior = SMOOTHNESS
+    how.Angle, how.AngleInterior = SMOOTHNESS, SMOOTHNESS_INSIDE
     how.InParallel = True
     if flat := [face for face in shape.faces() if face.geom_type == GeomType.PLANE]:
         how.MeshAlgo = IMeshTools_MeshAlgoType.IMeshTools_MeshAlgoType_Delabella

@@ -2,10 +2,12 @@
 
 import numpy as np
 import pytest
+from build123d import Axis, Ellipse, extrude, fillet
 
 import everydaycad as ecad
 from everydaycad.api import Part
-from everydaycad.drawing import draw
+from everydaycad.drawing import FLATNESS, _cut_into_triangles, draw
+from everydaycad.meshing import read_mesh
 
 
 def drawn(model: ecad.Model, part: Part) -> dict[str, np.ndarray]:
@@ -54,3 +56,12 @@ def test_no_face_is_left_empty():
     faces = drawn(model, part)
     assert len(faces) == 5
     assert all(len(triangles) for triangles in faces.values())
+
+
+def test_a_free_curved_face_is_not_cut_up_too_finely():
+    """It was 25,316, when the inside of a face was as fine as its edges."""
+    block = extrude(Ellipse(50, 20), 10)
+    block = fillet(block.edges().sort_by(Axis.Z)[-1], 2)
+    _cut_into_triangles(block, block.bounding_box().diagonal * FLATNESS)
+    meshes = [read_mesh(face) for face in block.faces()]
+    assert sum(len(mesh.triangles) for mesh in meshes if mesh) < 6000

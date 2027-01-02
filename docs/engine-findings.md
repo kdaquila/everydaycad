@@ -1079,7 +1079,7 @@ Measured on 2026-12-28 for [issue 142](https://github.com/kdaquila/everydaycad/i
 
 ## The triangles of the 3D view
 
-The 3D view and snapshots show triangles, and round outlines had small teeth. Measured on 2027-01-02 for [issue 477](https://github.com/kdaquila/everydaycad/issues/477), on the same PC and its graphics chip (Intel UHD 730). `SMOOTHNESS` in [drawing.py](../engine/src/everydaycad/drawing.py) says how far one flat piece may turn. It was 0.25 radians, and is 0.14 now.
+The 3D view and snapshots show triangles, and round outlines had small teeth. Measured on 2027-01-02 for [issue 477](https://github.com/kdaquila/everydaycad/issues/477), on the same PC and its graphics chip (Intel UHD 730). `SMOOTHNESS` in [drawing.py](../engine/src/everydaycad/drawing.py) says how far one flat piece may turn along an edge. It was 0.25 radians, and is 0.14 now. `SMOOTHNESS_INSIDE`, for the inside of a face, stays at 0.5.
 
 How far the outline of a fillet around a rim is off at most, if the rim is 720 pixels wide. 170 random rims of discs and holes, in parts of many sizes:
 
@@ -1092,23 +1092,24 @@ How far the outline of a fillet around a rim is off at most, if the rim is 720 p
 | 0.12 | 0.22 px | none, with a third more triangles than 0.14 |
 
 - **Between 0.155 and 0.15 the teeth go all at once.** Above that, a little finer only costs more: at 0.25 the worst was 2.23 px too, on 24 discs. So 0.14 keeps some distance.
+- **Only the edges have to be finer, not the inside of a face.** With 0.14 and 0.5, 60 rims came out the same to the last triangle as with 0.14 for both. But with 0.14 for both, a spring of 8 turns had 887,720 triangles instead of 107,304, and dragging its wire took 2.9 s instead of 0.45 s.
 - **The anti-aliasing is on,** with 4 samples for each pixel. It wasn't the cause.
 - **A flat face with many holes took most of the time.** Open CASCADE's usual way (Watson) needed 0.3 s for one with 88 edges. Its other way (Delabella) makes as many triangles in a small part of that.
 - **Delabella can leave a face empty, and says nothing.** That was so for 69 of 12,045 faces, from 1,487 solids of the tests. The one that was looked at is the curved side of an extruded curve. So only flat faces are done with it, and everything else after that in the usual way, which also fills in what is missing.
 
 What the rest of the app takes, before and after. The view had 1066 × 670 pixels, and the times are typical ones of 5 to 40, in Chrome without a window. Dragging is from a new value until the page has the new shape:
 
-| | Flange with 3 fillets | Part with 80 studs and holes, 40 fillets | 200 simple parts | 200 parts of 24 steps, with fillets |
-|---|---|---|---|---|
-| Triangles | 9,568 → 15,684 | 16,700 → 29,340 | 85,600 → 148,000 | 496,800 → 872,000 |
-| Rebuild after a change, in the engine | 0.61 → 0.62 s | 2.99 → 2.95 s | 0.40 → 0.40 s | not timed alone |
-| Of that, cutting it into triangles | 16 → 26 ms | 129 → 76 ms | 3 → 4 ms | not timed alone |
-| Dragging a value | 417 → 415 ms | 715 → 660 ms | 450 → 454 ms | 5.9 → 5.9 s |
-| A picture while turning, Simple | 11 → 12 ms | 12 → 12 ms | 18 → 17 ms | 22 → 24 ms |
-| A picture while turning, Realistic | 13 → 13 ms | 13 → 13 ms | 20 → 20 ms | 32 → 35 ms |
-| Finding what is under the mouse | 0.3 → 0.3 ms | 0.8 → 1.3 ms | 4 → 6 ms | 19 → 31 ms |
-| Numbers that the page holds | 27 → 27 MB | 28 → 29 MB | 33 → 37 MB | 56 → 77 MB |
-| First picture of a snapshot | 2.2 → 1.5 s | 1.5 → 1.4 s | 1.9 → 1.5 s | 3.4 → 2.3 s |
+| | Flange with 3 fillets | Part with 80 studs and holes, 40 fillets | 200 simple parts | 200 parts of 24 steps, with fillets | Spring of 8 turns |
+|---|---|---|---|---|---|
+| Triangles | 9,568 → 15,684 | 16,700 → 29,340 | 85,600 → 148,000 | 496,800 → 872,000 | 107,304 → 123,532 |
+| Rebuild after a change, in the engine | 0.61 → 0.62 s | 2.99 → 2.95 s | 0.40 → 0.40 s | not timed alone | not timed alone |
+| Of that, cutting it into triangles | 16 → 26 ms | 129 → 76 ms | 3 → 4 ms | not timed alone | 173 → 214 ms |
+| Dragging a value | 417 → 415 ms | 715 → 660 ms | 450 → 454 ms | 5.9 → 5.9 s | 0.45 → 0.48 s |
+| A picture while turning, Simple | 11 → 12 ms | 12 → 12 ms | 18 → 17 ms | 22 → 24 ms | 11 → 11 ms |
+| A picture while turning, Realistic | 13 → 13 ms | 13 → 13 ms | 20 → 20 ms | 32 → 35 ms | 14 → 15 ms |
+| Finding what is under the mouse | 0.3 → 0.3 ms | 0.8 → 1.3 ms | 4 → 6 ms | 19 → 31 ms | 0.2 → 0.4 ms |
+| Numbers that the page holds | 27 → 27 MB | 28 → 29 MB | 33 → 37 MB | 56 → 77 MB | 29 → 30 MB |
+| First picture of a snapshot | 2.2 → 1.5 s | 1.5 → 1.4 s | 1.9 → 1.5 s | 3.4 → 2.3 s | 3.4 → 1.7 s |
 
 - **Nothing got noticeably slower,** so there are no fewer triangles while dragging, or for big parts.
 - **Opening a file** takes as long as before: 70 and 72 s for the last one. The CAD process had 0.98 and 0.94 GB then.
